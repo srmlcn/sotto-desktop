@@ -48,6 +48,10 @@ export const channels: Screen = {
     const chKind = select([["text", "Text"], ["voice", "Voice"]]);
     const [privToggle, priv] = toggle("Private (separate MLS group)", false);
     let current: Channel | null = null;
+    const send = action("Send", () => call("send_channel_text", { channel: current?.id ?? "", text: composer.value }), {
+      kind: "primary",
+      onOk: () => (composer.value = ""),
+    });
 
     const showChannels = () =>
       load(
@@ -89,9 +93,9 @@ export const channels: Screen = {
           thread,
           h(
             "form",
-            { class: "composer", onsubmit: (e: Event) => { e.preventDefault(); } },
+            { class: "composer", onsubmit: (e: Event) => { e.preventDefault(); send.click(); } },
             composer,
-            action("Send", () => call("send_channel_text", { channel: current?.id ?? "", text: composer.value }), { kind: "primary" }),
+            send,
           ),
         ),
       ),

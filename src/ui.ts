@@ -89,7 +89,8 @@ export function action(
   run: () => Promise<unknown>,
   opts: { kind?: "primary" | "ghost" | "danger"; onOk?: (v: unknown) => void; title?: string } = {},
 ): HTMLButtonElement {
-  const btn = h("button", { class: opts.kind ?? "ghost", title: opts.title ?? null }, label);
+  // type="button" so these never act as a form's implicit submit button.
+  const btn = h("button", { type: "button", class: opts.kind ?? "ghost", title: opts.title ?? null }, label);
   btn.addEventListener("click", async () => {
     btn.disabled = true;
     try {
@@ -130,6 +131,7 @@ export async function load<T>(
   fetch: () => Promise<T>,
   render: (data: T) => Node | Node[],
   empty: string,
+  opts: { rethrow?: boolean } = {},
 ): Promise<T | null> {
   container.replaceChildren(h("p", { class: "muted" }, "Loading…"));
   try {
@@ -144,6 +146,8 @@ export async function load<T>(
     else parts.push(h("div", { class: "gap error" }, e instanceof Error ? e.message : JSON.stringify(e)));
     parts.push(h("p", { class: "empty" }, empty));
     container.replaceChildren(...parts);
+    // A load the user triggered (e.g. Refresh) also raises the error so its button alerts.
+    if (opts.rethrow) throw e;
     return null;
   }
 }

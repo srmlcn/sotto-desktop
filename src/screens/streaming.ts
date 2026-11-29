@@ -22,7 +22,7 @@ export const streaming: Screen = {
     const streams = h("div", { class: "list" });
     const watchLayer = select([["", "Auto (fits your bandwidth)"], ...LAYERS]);
 
-    const showStreams = () =>
+    const showStreams = (rethrow = false) =>
       load(
         streams,
         () => call<StreamInfo[]>("live_streams", { community: community.value }),
@@ -36,6 +36,7 @@ export const streaming: Screen = {
             ),
           ),
         "Nobody is live.",
+        { rethrow },
       );
 
     root.append(
@@ -57,7 +58,7 @@ export const streaming: Screen = {
         ),
         card(
           "Watch",
-          h("div", { class: "row" }, community, action("Refresh", () => showStreams())),
+          h("div", { class: "row" }, community, action("Refresh", () => showStreams(true))),
           field("Quality", watchLayer),
           streams,
         ),
