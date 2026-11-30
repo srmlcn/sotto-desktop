@@ -548,23 +548,30 @@ fn wire(ui: &AppWindow, b: &Bridge) {
             move |_, _| b2.enter_app(),
         );
     });
-    on!(on_remove_identity, |b| b.act(
-        |c| async move { c.remove_identity().await },
-        |ui, ()| {
-            let st = ui.global::<AppState>();
-            // From the unlock screen this is "forgot passphrase": go straight to restore.
-            let next = if st.get_view() == "onboarding" {
-                "restore"
-            } else {
-                "welcome"
-            };
-            clear_account(&st);
-            st.set_has_identity(false);
-            st.set_overlay(SharedString::new());
-            st.set_onboarding_step(next.into());
-            st.set_view("onboarding".into());
-        },
-    ));
+    on!(on_remove_identity, |b| {
+        // Never race an unlock or restore that's still running.
+        if b.state(|st| st.get_onboarding_busy()) {
+            return;
+        }
+        // From the unlock screen this is "forgot passphrase": go straight to restore.
+        // Decided now, when the user asked, not when removal finishes.
+        let next = if b.state(|st| st.get_view() == "onboarding") {
+            "restore"
+        } else {
+            "welcome"
+        };
+        b.onboard(
+            |c| async move { c.remove_identity().await },
+            move |ui, ()| {
+                let st = ui.global::<AppState>();
+                clear_account(&st);
+                st.set_has_identity(false);
+                st.set_overlay(SharedString::new());
+                st.set_onboarding_step(next.into());
+                st.set_view("onboarding".into());
+            },
+        );
+    });
     on!(on_skip_onboarding, |b| b.enter_app());
 
     // Navigation

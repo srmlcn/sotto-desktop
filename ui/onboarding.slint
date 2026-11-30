@@ -55,7 +55,7 @@ component Create inherits VerticalLayout {
     }
     HorizontalLayout {
         spacing: 8px;
-        Btn { text: "Back"; kind: "ghost"; clicked => { AppState.onboarding-step = "welcome"; } }
+        Btn { text: "Back"; kind: "ghost"; clicked => { if (!AppState.onboarding-busy) { AppState.onboarding-step = "welcome"; } } }
         Action {
             text: AppState.onboarding-busy ? "Creating your keys…" : "Create my keys";
             clicked => { if (!AppState.onboarding-busy) { Backend.create-identity(pass.text, again.text); } }
@@ -107,7 +107,7 @@ component Quiz inherits VerticalLayout {
     }
     HorizontalLayout {
         spacing: 8px;
-        Btn { text: "Show the words again"; kind: "ghost"; clicked => { AppState.onboarding-step = "phrase"; } }
+        Btn { text: "Show the words again"; kind: "ghost"; clicked => { if (!AppState.onboarding-busy) { AppState.onboarding-step = "phrase"; } } }
         Action {
             text: AppState.onboarding-busy ? "Saving…" : "Finish";
             clicked => { if (!AppState.onboarding-busy) { Backend.confirm-phrase(w1.text, w2.text, w3.text); } }
@@ -130,7 +130,7 @@ component Restore inherits VerticalLayout {
     }
     HorizontalLayout {
         spacing: 8px;
-        Btn { text: "Back"; kind: "ghost"; clicked => { AppState.onboarding-step = AppState.has-identity ? "unlock" : "welcome"; } }
+        Btn { text: "Back"; kind: "ghost"; clicked => { if (!AppState.onboarding-busy) { AppState.onboarding-step = AppState.has-identity ? "unlock" : "welcome"; } } }
         Action {
             text: AppState.onboarding-busy ? "Restoring…" : "Restore";
             clicked => { if (!AppState.onboarding-busy) { Backend.restore-identity(phrase.text, pass.text, again.text); } }
@@ -168,7 +168,7 @@ component Unlock inherits VerticalLayout {
             spacing: 8px;
             alignment: end;
             Btn { text: "Cancel"; kind: "ghost"; clicked => { confirm-remove = false; } }
-            Btn { text: "Remove and restore"; kind: "danger"; clicked => { Backend.remove-identity(); } }
+            Btn { text: AppState.onboarding-busy ? "Removing…" : "Remove and restore"; kind: "danger"; clicked => { if (!AppState.onboarding-busy) { Backend.remove-identity(); } } }
         }
     }
 }
