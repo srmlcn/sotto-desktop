@@ -1,0 +1,307 @@
+//! Pure conversions from sotto-core types to the plain structs the Slint UI shows.
+//! Kept free of UI handles so they can be unit-tested.
+
+use slint::SharedString;
+use sotto_core::types::*;
+use sotto_core::CoreError;
+
+use crate::{ChatMessage, Gap, ListItem};
+
+/// Roadmap milestone names, 1-based by position.
+pub const MILESTONES: [&str; 10] = [
+    "Desktop shell + stubbed core",
+    "Identity",
+    "Local DMs",
+    "Key transparency + trust checks",
+    "Groups, sealed sender, offline queue",
+    "Files",
+    "Calls + SFU",
+    "Communities",
+    "Streaming",
+    "Reproducible builds, mobile, audit",
+];
+
+pub fn milestone_text(m: Option<u8>) -> String {
+    m.map_or_else(
+        || "not yet scheduled".to_owned(),
+        |m| format!("milestone {m}"),
+    )
+}
+
+/// The inline notice for a load that hit an unbuilt feature; `None` for other errors.
+pub fn gap_for(err: &CoreError) -> Option<Gap> {
+    match err {
+        CoreError::NotImplemented {
+            feature_name,
+            operation,
+            milestone,
+            ..
+        } => Some(Gap {
+            shown: true,
+            feature: (*feature_name).into(),
+            operation: (*operation).into(),
+            milestone: milestone_text(*milestone).into(),
+        }),
+        _ => None,
+    }
+}
+
+/// Capitalizes the first letter and ends with a period.
+pub fn sentence(s: &str) -> String {
+    let mut c = s.chars();
+    let mut out: String = c
+        .next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default();
+    if !out.ends_with('.') {
+        out.push('.');
+    }
+    out
+}
+
+pub fn words(s: &str) -> Vec<String> {
+    s.split_whitespace().map(str::to_owned).collect()
+}
+
+pub fn identity_text(s: IdentityState) -> &'static str {
+    match s {
+        IdentityState::None => "No identity on this device yet.",
+        IdentityState::Locked => "Identity found. Unlock with biometrics or PIN.",
+        IdentityState::Unlocked => "Unlocked.",
+    }
+}
+
+/// First letter or digit of a name, uppercased, for avatars.
+pub fn initial(name: &str) -> String {
+    name.chars()
+        .find(|c| c.is_alphanumeric())
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_default()
+}
+
+fn item(
+    id: &str,
+    title: impl Into<SharedString>,
+    detail: impl Into<SharedString>,
+    badge: &str,
+) -> ListItem {
+    let title = title.into();
+    ListItem {
+        id: id.into(),
+        initial: initial(&title).into(),
+        title,
+        detail: detail.into(),
+        badge: badge.into(),
+    }
+}
+
+pub fn conversation_item(c: &ConversationSummary) -> ListItem {
+    let unread = if c.unread > 0 {
+        c.unread.to_string()
+    } else {
+        String::new()
+    };
+    item(
+        c.id.as_str(),
+        c.title.as_str(),
+        format!("{} members", c.member_count),
+        &unread,
+    )
+}
+
+/// A message from the core as a chat row. Times are shown as UTC hours and minutes
+/// until the local store (milestone 2) brings real timestamps and time zones.
+pub fn chat_message(m: &Message) -> ChatMessage {
+    let body = match &m.body {
+        MessageBody::Text { text } | MessageBody::System { text } => text.clone(),
+        MessageBody::File { name, size, .. } => format!("📎 {name} ({})", human_size(*size)),
+    };
+    let author = m
+        .sender
+        .as_ref()
+        .map_or_else(|| "Sotto".to_owned(), |a| a.0.clone());
+    let mins = m.sent_at_ms / 60_000;
+    ChatMessage {
+        initial: initial(&author).into(),
+        official: m.sender.is_none(),
+        author: author.into(),
+        time: format!("{:02}:{:02}", (mins / 60) % 24, mins % 60).into(),
+        body: body.into(),
+        ..Default::default()
+    }
+}
+
+pub fn community_item(c: &CommunitySummary) -> ListItem {
+    item(
+        c.id.as_str(),
+        c.name.as_str(),
+        format!("{} members", c.member_count),
+        "",
+    )
+}
+
+pub fn channel_item(c: &Channel) -> ListItem {
+    item(
+        c.id.as_str(),
+        c.name.as_str(),
+        "",
+        if c.private { "Private" } else { "" },
+    )
+}
+
+pub fn contact_item(c: &Contact) -> ListItem {
+    let title = c.username.clone().unwrap_or_else(|| c.account.0.clone());
+    let proof = if c.kt_ok {
+        "Log proof OK"
+    } else {
+        "Log proof failed"
+    };
+    item(
+        c.account.as_str(),
+        title,
+        proof,
+        if c.verified { "Verified" } else { "" },
+    )
+}
+
+pub fn device_item(d: &Device) -> ListItem {
+    let keystore = match d.keystore {
+        KeystoreKind::SecureEnclave => "Secure Enclave",
+        KeystoreKind::Tpm => "TPM 2.0",
+        KeystoreKind::StrongBox => "StrongBox",
+        KeystoreKind::Passphrase => "Passphrase only (weakest)",
+    };
+    let title = if d.this_device {
+        format!("{} (this device)", d.name)
+    } else {
+        d.name.clone()
+    };
+    item(
+        d.id.as_str(),
+        title,
+        keystore,
+        if d.this_device { "" } else { "Revoke" },
+    )
+}
+
+pub fn stream_item(s: &StreamInfo) -> ListItem {
+    item(
+        s.id.as_str(),
+        format!("{} in {}", s.streamer, s.channel),
+        format!("{} layers", s.layers.len()),
+        "",
+    )
+}
+
+/// A key-transparency or build check, posted in the Sotto community's #verify-us.
+pub fn trust_message(t: &TrustCheck) -> ChatMessage {
+    let (tag, status) = match t.result {
+        CheckResult::Pass => ("Pass", "verified"),
+        CheckResult::Fail => ("Fail", "fail"),
+        CheckResult::NotRun => ("Not run", ""),
+    };
+    let detail = t
+        .detail
+        .as_deref()
+        .map_or(String::new(), |d| format!("\n{d}"));
+    ChatMessage {
+        author: "Sotto".into(),
+        initial: "S".into(),
+        time: "Now".into(),
+        body: format!("{}: {}{detail}", t.name, t.claim).into(),
+        tag: tag.into(),
+        tag_status: status.into(),
+        official: true,
+    }
+}
+
+pub fn call_status(c: &CallInfo) -> String {
+    format!(
+        "In a call with {} people{}.",
+        c.participants.len(),
+        if c.relayed { " (relayed)" } else { "" }
+    )
+}
+
+pub fn stream_source(label: &str) -> StreamSource {
+    match label {
+        "One window" => StreamSource::Window,
+        "Camera" => StreamSource::Camera,
+        _ => StreamSource::Screen,
+    }
+}
+
+/// Maps a quality label from the UI to the layer id the core expects.
+pub fn layer_id(label: &str) -> String {
+    match label {
+        "720p 30 fps" => "720p30",
+        "1080p 60 fps" => "1080p60",
+        l if l.starts_with("Source") => "Source",
+        _ => "auto",
+    }
+    .to_owned()
+}
+
+fn human_size(mut n: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut i = 0;
+    let mut frac = 0u64;
+    while n >= 1024 && i < UNITS.len() - 1 {
+        frac = (n % 1024) * 10 / 1024;
+        n /= 1024;
+        i += 1;
+    }
+    if i == 0 {
+        format!("{n} B")
+    } else {
+        format!("{n}.{frac} {}", UNITS[i])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sotto_core::Feature;
+
+    #[test]
+    fn items_get_an_initial() {
+        assert_eq!(initial("# general"), "G");
+        assert_eq!(initial("élan"), "É");
+        assert_eq!(initial(""), "");
+        let c = channel_item(&Channel {
+            id: ChannelId::new("c1"),
+            community: CommunityId::new("x"),
+            name: "lounge".into(),
+            kind: ChannelKind::Voice,
+            private: true,
+        });
+        assert_eq!(
+            (c.title.as_str(), c.initial.as_str(), c.badge.as_str()),
+            ("lounge", "L", "Private")
+        );
+    }
+
+    #[test]
+    fn gaps_come_only_from_not_implemented() {
+        let gap = gap_for(&CoreError::not_implemented(
+            Feature::DirectMessages,
+            "send_text",
+        ))
+        .unwrap();
+        assert!(gap.shown);
+        assert_eq!(gap.feature, "Direct messages");
+        assert_eq!(gap.milestone, "milestone 3");
+        assert!(gap_for(&CoreError::invalid_input("x")).is_none());
+    }
+
+    #[test]
+    fn ui_labels_map_to_core_values() {
+        assert_eq!(layer_id("1080p 60 fps"), "1080p60");
+        assert_eq!(layer_id("Source (up to 4K 60 fps)"), "Source");
+        assert_eq!(layer_id("Auto (fits your bandwidth)"), "auto");
+        assert_eq!(stream_source("Camera"), StreamSource::Camera);
+        assert_eq!(sentence("message is empty"), "Message is empty.");
+        assert_eq!(words("  a b\tc "), vec!["a", "b", "c"]);
+        assert_eq!(human_size(1536), "1.5 KB");
+    }
+}

@@ -1,0 +1,59 @@
+import { TextEdit } from "std-widgets.slint";
+import { AppState, Backend } from "state.slint";
+import { Btn, Card, Divider, GapBanner, Muted, Theme } from "common.slint";
+
+// Full-window welcome shown before the chat shell.
+export component Onboarding inherits Rectangle {
+    background: Theme.rail;
+    VerticalLayout {
+        alignment: center;
+        padding: 24px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                background: Theme.main;
+                border-radius: 12px;
+                drop-shadow-blur: 24px;
+                drop-shadow-color: #00000040;
+                max-width: 520px;
+                preferred-width: 520px;
+                VerticalLayout {
+                    padding: 28px;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        alignment: center;
+                        Image { source: @image-url("../assets/icon.svg"); width: 64px; height: 64px; }
+                    }
+                    Text { text: "Welcome to Sotto"; font-size: 24px; font-weight: 700; color: Theme.text; horizontal-alignment: center; }
+                    Muted {
+                        text: "Private chat, voice and communities. No phone number, no email. Your account is a key that lives on this device, and we can't read anything you send.";
+                        horizontal-alignment: center;
+                    }
+                    Muted { text: AppState.identity-text; horizontal-alignment: center; font-size: 12px; }
+                    GapBanner { gap: AppState.identity-gap; }
+                    Btn { text: "Create my account"; kind: "primary"; horizontal-stretch: 1; clicked => { Backend.create-identity(); } }
+                    if AppState.recovery-phrase != "": Card {
+                        title: "Your recovery phrase";
+                        Muted { text: "Write these 24 words down. They are the only way back into your account."; }
+                        Text {
+                            text: AppState.recovery-phrase;
+                            color: Theme.text;
+                            wrap: word-wrap;
+                            font-family: "monospace";
+                        }
+                    }
+                    Divider { }
+                    Text { text: "Already have an account?"; font-weight: 700; color: Theme.text; }
+                    phrase := TextEdit { placeholder-text: "Enter your 24-word recovery phrase"; height: 72px; wrap: word-wrap; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Btn { text: "Restore"; clicked => { Backend.restore-identity(phrase.text); } }
+                        Btn { text: "Unlock this device"; clicked => { Backend.unlock(); } }
+                        Rectangle { horizontal-stretch: 1; }
+                        Btn { text: "Skip for now"; kind: "ghost"; clicked => { Backend.skip-onboarding(); } }
+                    }
+                }
+            }
+        }
+    }
+}

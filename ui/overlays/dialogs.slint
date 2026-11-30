@@ -1,0 +1,104 @@
+import { CheckBox, ComboBox, LineEdit } from "std-widgets.slint";
+import { AppState, Backend } from "../state.slint";
+import { Btn, Divider, FieldLabel, Muted, Theme } from "../common.slint";
+
+// A centered dialog over a dimmed shell. Clicking outside closes it.
+export component Dialog inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    background: Theme.scrim;
+    TouchArea { clicked => { AppState.overlay = ""; } }
+    Rectangle {
+        width: min(440px, root.width - 32px);
+        height: body.preferred-height;
+        background: Theme.main;
+        border-radius: 10px;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000050;
+        // Swallow clicks inside the dialog.
+        TouchArea { }
+        body := VerticalLayout {
+            padding: 20px;
+            spacing: 10px;
+            Text { text: root.title; font-size: 20px; font-weight: 700; color: Theme.text; horizontal-alignment: center; }
+            if root.subtitle != "": Muted { text: root.subtitle; horizontal-alignment: center; }
+            @children
+        }
+    }
+}
+
+component Actions inherits HorizontalLayout {
+    padding-top: 8px;
+    spacing: 8px;
+    alignment: end;
+}
+
+export component NewCommunity inherits Dialog {
+    title: "Create a community";
+    subtitle: "A community is your own set of text and voice channels. Members, channel names and messages are all encrypted.";
+    FieldLabel { text: "COMMUNITY NAME"; }
+    name := LineEdit { placeholder-text: "My community"; }
+    Actions {
+        Btn { text: "Cancel"; kind: "ghost"; clicked => { AppState.overlay = ""; } }
+        Btn { text: "Create"; kind: "primary"; clicked => { Backend.create-community(name.text); } }
+    }
+    Divider { }
+    FieldLabel { text: "HAVE AN INVITE?"; }
+    HorizontalLayout {
+        spacing: 8px;
+        invite := LineEdit { placeholder-text: "Invite link"; }
+        Btn { text: "Join"; clicked => { Backend.join-community(invite.text); } }
+    }
+}
+
+export component NewChannel inherits Dialog {
+    title: "Create a channel";
+    subtitle: "in " + AppState.selected-community-name;
+    FieldLabel { text: "CHANNEL TYPE"; }
+    kind := ComboBox { model: ["Text", "Voice"]; }
+    FieldLabel { text: "CHANNEL NAME"; }
+    name := LineEdit { placeholder-text: kind.current-value == "Voice" ? "Lounge" : "new-channel"; }
+    private := CheckBox { text: "Private channel (only members you add)"; }
+    Actions {
+        Btn { text: "Cancel"; kind: "ghost"; clicked => { AppState.overlay = ""; } }
+        Btn { text: "Create channel"; kind: "primary"; clicked => { Backend.create-channel(name.text, kind.current-value, private.checked); } }
+    }
+}
+
+export component NewGroup inherits Dialog {
+    title: "New group";
+    subtitle: "Up to 100 people. Everyone sees when someone joins or adds a device.";
+    FieldLabel { text: "GROUP NAME"; }
+    name := LineEdit { placeholder-text: "Weekend plans"; }
+    FieldLabel { text: "MEMBERS"; }
+    members := LineEdit { placeholder-text: "Usernames, separated by spaces"; }
+    Actions {
+        Btn { text: "Cancel"; kind: "ghost"; clicked => { AppState.overlay = ""; } }
+        Btn { text: "Create group"; kind: "primary"; clicked => { Backend.create-group(name.text, members.text); } }
+    }
+}
+
+export component Attach inherits Dialog {
+    title: "Share a file";
+    subtitle: "Encrypted on this device before upload. Any size, and it resumes if your connection drops.";
+    FieldLabel { text: "FILE"; }
+    path := LineEdit { placeholder-text: "/path/to/file"; }
+    Actions {
+        Btn { text: "Cancel"; kind: "ghost"; clicked => { AppState.overlay = ""; } }
+        Btn { text: "Send"; kind: "primary"; clicked => { Backend.attach-file(path.text); } }
+    }
+}
+
+export component GoLive inherits Dialog {
+    title: "Share your screen";
+    subtitle: "Viewers pick their own quality. You upload each layer once.";
+    FieldLabel { text: "SOURCE"; }
+    source := ComboBox { model: ["Entire screen", "One window", "Camera"]; }
+    FieldLabel { text: "MAX QUALITY"; }
+    quality := ComboBox { model: ["720p 30 fps", "1080p 60 fps", "Source (up to 4K 60 fps)"]; current-index: 1; }
+    Actions {
+        if AppState.live-stream-id != "": Btn { text: "Stop sharing"; kind: "danger"; clicked => { Backend.stop-stream(); } }
+        Btn { text: "Cancel"; kind: "ghost"; clicked => { AppState.overlay = ""; } }
+        Btn { text: "Go live"; kind: "primary"; clicked => { Backend.start-stream(source.current-value, quality.current-value); } }
+    }
+}

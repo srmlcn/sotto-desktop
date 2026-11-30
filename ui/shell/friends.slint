@@ -1,0 +1,41 @@
+import { LineEdit } from "std-widgets.slint";
+import { AppState, Backend } from "../state.slint";
+import { Btn, Divider, GapBanner, ItemList, Muted, SectionLabel, Theme } from "../common.slint";
+
+export component FriendsView inherits Rectangle {
+    background: Theme.main;
+    VerticalLayout {
+        Rectangle {
+            height: 48px;
+            HorizontalLayout {
+                padding-left: 16px;
+                spacing: 8px;
+                alignment: start;
+                Text { text: "☺"; font-size: 18px; color: Theme.muted; vertical-alignment: center; }
+                Text { text: "Friends"; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+            }
+            Divider { y: parent.height - 1px; width: parent.width; }
+        }
+        VerticalLayout {
+            padding: 20px;
+            spacing: 10px;
+            alignment: start;
+            Text { text: "Add a friend"; font-size: 16px; font-weight: 700; color: Theme.text; }
+            Muted { text: "Look someone up by username. Their key comes with a proof from the public key log, so nobody can hand you a fake key for them."; }
+            HorizontalLayout {
+                spacing: 8px;
+                username := LineEdit { placeholder-text: "Username"; accepted => { Backend.lookup-username(self.text); } }
+                Btn { text: "Look up"; kind: "primary"; clicked => { Backend.lookup-username(username.text); } }
+            }
+            Divider { }
+            SectionLabel { text: "ALL FRIENDS"; }
+            GapBanner { gap: AppState.contacts-gap; }
+            ItemList {
+                items: AppState.contacts;
+                empty: "No friends yet.";
+                // Clicking an unverified friend marks them verified after an in-person check.
+                clicked(c) => { Backend.mark-verified(c.id); }
+            }
+        }
+    }
+}

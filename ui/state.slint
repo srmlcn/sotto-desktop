@@ -1,0 +1,182 @@
+// Data and callbacks shared between the Slint UI and Rust (src/main.rs).
+//
+// `AppState` is filled by Rust from sotto-core results. `Backend` callbacks are the
+// only way the UI asks for anything: each one maps to sotto-core calls, and the Rust
+// side shows errors (including NotImplemented) in the alert or as an inline notice.
+
+// An unbuilt feature behind a section. `shown` is false when the data loaded.
+export struct Gap {
+    shown: bool,
+    feature: string,
+    operation: string,
+    milestone: string,
+}
+
+export struct ListItem {
+    id: string,
+    title: string,
+    detail: string,
+    badge: string,
+    // First letter of the title, for avatars.
+    initial: string,
+}
+
+// One message in a chat. Messages from the built-in Sotto community carry a tag pill.
+export struct ChatMessage {
+    author: string,
+    initial: string,
+    time: string,
+    body: string,
+    // Optional pill after the author, e.g. "Working" or "Milestone 2".
+    tag: string,
+    // Pill color key: "stub", "working", "verified", "notStarted" or "".
+    tag-status: string,
+    // Bot / system author styling.
+    official: bool,
+}
+
+export global AppState {
+    // "onboarding" (full-window welcome) or "app" (the chat shell).
+    in-out property <string> view: "onboarding";
+    // Left rail selection: "home" (DMs and friends) or "community".
+    in-out property <string> mode: "home";
+    // Home column selection: "friends" or "dm".
+    in-out property <string> home-tab: "friends";
+    // Modal over the shell: "", "settings", "new-community", "new-channel", "new-group",
+    // "attach" or "go-live".
+    in-out property <string> overlay;
+    in-out property <string> settings-section: "account";
+    in property <string> app-version;
+    in property <string> core-version;
+
+    // Communities rail. The built-in "sotto" community is always first; it runs locally
+    // and presents the project's status as channels.
+    in property <[ListItem]> communities;
+    in property <Gap> communities-gap;
+    in-out property <string> selected-community;
+    in-out property <string> selected-community-name;
+    in property <[ListItem]> text-channels;
+    in property <[ListItem]> voice-channels;
+    in property <Gap> channels-gap;
+    in-out property <string> selected-channel;
+    in-out property <string> selected-channel-name;
+    // "text" or "voice"
+    in-out property <string> selected-channel-kind;
+    in property <string> channel-topic;
+    // Built-in channels: read-only announcements, or locked until a milestone ships.
+    in property <bool> channel-readonly;
+    in property <bool> channel-locked;
+    in property <string> channel-unlocks;
+
+    // Direct messages and group DMs.
+    in property <[ListItem]> conversations;
+    in property <Gap> conversations-gap;
+    in-out property <string> selected-conversation;
+    in-out property <string> selected-conversation-title;
+    // A DM or group is a private text channel plus a private voice channel; the UI
+    // shows both as one conversation. Files go to the first, calls and streams the second.
+    in property <string> conversation-text-channel;
+    in property <string> conversation-voice-channel;
+
+    // The open chat (a DM or a text channel).
+    in property <[ChatMessage]> messages;
+    in property <Gap> messages-gap;
+
+    // Voice: a voice channel or a DM call.
+    in property <bool> in-call;
+    in property <string> call-id;
+    in property <string> call-title;
+    in property <string> call-status;
+    in property <bool> muted;
+    in property <[ListItem]> streams;
+    in property <Gap> streams-gap;
+    in property <string> live-stream-id;
+
+    // Friends (contacts with key-transparency checks).
+    in property <[ListItem]> contacts;
+    in property <Gap> contacts-gap;
+
+    // Onboarding
+    in property <string> identity-text;
+    in property <Gap> identity-gap;
+    // The new recovery phrase, numbered and spaced for writing down. Empty until created.
+    in property <string> recovery-phrase;
+
+    // Settings overlay
+    in property <string> profile-name: "No identity";
+    in property <string> profile-initial: "?";
+    in property <string> safety-number;
+    in property <Gap> profile-gap;
+    in property <[ListItem]> devices;
+    in property <Gap> devices-gap;
+    in property <string> link-code;
+    in property <string> server-url;
+    in property <bool> link-previews;
+    in property <bool> always-relay;
+    in property <Gap> settings-gap;
+
+}
+
+export global Alert {
+    in property <bool> open;
+    in property <bool> not-implemented;
+    in property <string> eyebrow;
+    in property <string> title;
+    in property <string> body;
+    in property <string> operation;
+    callback dismiss();
+}
+
+export global Backend {
+    // Onboarding
+    callback create-identity();
+    callback restore-identity(string);
+    callback unlock();
+    callback skip-onboarding();
+
+    // Navigation (Rust loads what each view needs)
+    callback open-home();
+    callback open-friends();
+    callback open-community(string, string);
+    callback open-settings(string);
+    callback select-conversation(string, string);
+    callback select-channel(string, string, string);
+
+    // Chat (the open DM or text channel)
+    callback send-message(string);
+    // "Try it" in a locked built-in channel: calls the real feature so the gap shows.
+    callback try-locked();
+    callback attach-file(string);
+    callback set-disappearing();
+    callback start-dm(string);
+    callback create-group(string, string);
+
+    // Voice (the open voice channel, or a call in the open DM)
+    callback start-call(bool);
+    callback join-voice();
+    callback set-muted(bool);
+    callback leave-call();
+    callback start-stream(string, string);
+    callback stop-stream();
+    callback watch-stream(string, string);
+
+    // Communities
+    callback create-community(string);
+    callback join-community(string);
+    callback create-channel(string, string, bool);
+
+    // Friends
+    callback lookup-username(string);
+    callback mark-verified(string);
+
+    // Settings
+    callback start-device-link();
+    callback complete-device-link(string);
+    callback revoke-device(string);
+    callback save-settings(bool, bool);
+    callback set-server-url(string);
+    callback set-username(string);
+    callback export-backup(string);
+    callback import-backup(string);
+    callback lock();
+}

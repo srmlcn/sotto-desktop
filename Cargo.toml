@@ -1,0 +1,29 @@
+[package]
+name = "sotto-desktop"
+description = "Sotto desktop app: a native Slint UI over sotto-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+repository = "https://github.com/srmlcn/sotto-desktop"
+
+[dependencies]
+# Pinned to a commit so desktop builds are reproducible. Bump deliberately.
+sotto-core = { git = "https://github.com/srmlcn/sotto-core", rev = "3fb1e31e69019192944a90fb7cefe43423138771" }
+slint = "1.19"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
+[build-dependencies]
+slint-build = "1.19"
+
+[lints.rust]
+# deny, not forbid: Slint's generated code needs a local allow(unsafe_code).
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

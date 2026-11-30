@@ -1,0 +1,91 @@
+import { AppState, Alert, Backend } from "state.slint";
+import { Btn, Muted, Theme } from "common.slint";
+import { Onboarding } from "onboarding.slint";
+import { Rail } from "shell/rail.slint";
+import { Sidebar } from "shell/sidebar.slint";
+import { ChatView } from "shell/chat.slint";
+import { VoiceView } from "shell/voice.slint";
+import { FriendsView } from "shell/friends.slint";
+import { SettingsOverlay } from "overlays/settings.slint";
+import { Attach, GoLive, NewChannel, NewCommunity, NewGroup } from "overlays/dialogs.slint";
+
+export { AppState, Alert, Backend }
+
+component AlertDialog inherits Rectangle {
+    background: Theme.scrim;
+    // Swallow clicks behind the dialog.
+    TouchArea { }
+    Rectangle {
+        width: min(440px, parent.width - 32px);
+        height: body.preferred-height;
+        background: Theme.main;
+        border-radius: 10px;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000050;
+        body := VerticalLayout {
+            padding: 20px;
+            spacing: 6px;
+            Text {
+                text: Alert.eyebrow;
+                font-size: 11px;
+                font-weight: 700;
+                color: Alert.not-implemented ? Theme.fg("stub") : Theme.danger;
+            }
+            Text { text: Alert.title; font-size: 18px; font-weight: 700; wrap: word-wrap; color: Theme.text; }
+            Text { text: Alert.body; wrap: word-wrap; color: Theme.text; }
+            if Alert.operation != "": Muted { text: "Call: " + Alert.operation; font-family: "monospace"; font-size: 12px; }
+            HorizontalLayout {
+                padding-top: 8px;
+                spacing: 8px;
+                alignment: end;
+                if Alert.not-implemented: Btn {
+                    text: "See the roadmap";
+                    kind: "ghost";
+                    clicked => {
+                        Alert.dismiss();
+                        AppState.overlay = "";
+                        Backend.open-community("sotto", "Sotto");
+                        Backend.select-channel("sotto/roadmap", "roadmap", "text");
+                    }
+                }
+                Btn { text: "OK"; kind: "primary"; clicked => { Alert.dismiss(); } }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Sotto";
+    icon: @image-url("../assets/icons/128x128.png");
+    preferred-width: 1180px;
+    preferred-height: 760px;
+    min-width: 900px;
+    min-height: 560px;
+    background: Theme.main;
+    default-font-size: 14px;
+
+    if AppState.view == "onboarding": Onboarding { width: root.width; height: root.height; }
+
+    if AppState.view == "app": HorizontalLayout {
+        width: root.width;
+        height: root.height;
+        Rail { }
+        Sidebar { }
+        Rectangle {
+            horizontal-stretch: 1;
+            if AppState.mode == "home" && AppState.home-tab == "friends": FriendsView { }
+            if AppState.mode == "home" && AppState.home-tab == "dm": ChatView { is-dm: true; }
+            if AppState.mode == "community" && AppState.selected-channel-kind != "voice": ChatView { is-dm: false; }
+            if AppState.mode == "community" && AppState.selected-channel-kind == "voice": VoiceView { }
+        }
+    }
+
+    if AppState.overlay == "settings": SettingsOverlay { width: root.width; height: root.height; }
+    if AppState.overlay == "new-community": NewCommunity { width: root.width; height: root.height; }
+    if AppState.overlay == "new-channel": NewChannel { width: root.width; height: root.height; }
+    if AppState.overlay == "new-group": NewGroup { width: root.width; height: root.height; }
+    if AppState.overlay == "attach": Attach { width: root.width; height: root.height; }
+    if AppState.overlay == "go-live": GoLive { width: root.width; height: root.height; }
+
+    if Alert.open: AlertDialog { width: root.width; height: root.height; }
+}
