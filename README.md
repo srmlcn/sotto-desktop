@@ -97,7 +97,7 @@ cargo test             # unit tests
 cargo build --release  # optimized binary
 ```
 
-Releases are built from version tags such as `v0.0.1.0`. See [RELEASING.md](RELEASING.md)
+Releases are built from version tags such as `v0.1.0`. See [RELEASING.md](RELEASING.md)
 for the version scheme and steps.
 
 The UI uses Slint's Fluent style and follows the system light/dark setting.

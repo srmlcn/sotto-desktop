@@ -14,12 +14,10 @@
   <string>icon.icns</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
-  <!-- The four-part version people see (the tag). -->
   <key>CFBundleShortVersionString</key>
   <string>@VERSION@</string>
-  <!-- Three numbers macOS can compare: MARKETING.BREAKING.(FEATURE*100+FIX). -->
   <key>CFBundleVersion</key>
-  <string>@PLATFORM_VERSION@</string>
+  <string>@VERSION@</string>
   <key>LSMinimumSystemVersion</key>
   <string>11.0</string>
   <key>NSHighResolutionCapable</key>
