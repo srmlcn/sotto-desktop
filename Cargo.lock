@@ -4599,7 +4599,7 @@ dependencies = [
 [[package]]
 name = "sotto-core"
 version = "0.1.0"
-source = "git+https://github.com/srmlcn/sotto-core?rev=14907ff7abcc858babe5570163e5173d5385182b#14907ff7abcc858babe5570163e5173d5385182b"
+source = "git+https://github.com/srmlcn/sotto-core?rev=f44a30307274da5f65f3202c839a6ed646f8eea8#f44a30307274da5f65f3202c839a6ed646f8eea8"
 dependencies = [
  "serde",
  "sotto-identity",
@@ -4620,7 +4620,7 @@ dependencies = [
 [[package]]
 name = "sotto-identity"
 version = "0.1.0"
-source = "git+https://github.com/srmlcn/sotto-core?rev=14907ff7abcc858babe5570163e5173d5385182b#14907ff7abcc858babe5570163e5173d5385182b"
+source = "git+https://github.com/srmlcn/sotto-core?rev=f44a30307274da5f65f3202c839a6ed646f8eea8#f44a30307274da5f65f3202c839a6ed646f8eea8"
 dependencies = [
  "argon2",
  "bip39",
