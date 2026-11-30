@@ -46,7 +46,7 @@ component Account inherits VerticalLayout {
         spacing: 4px;
         FieldLabel { text: "ACCOUNT ID"; }
         Muted { text: "Your public key. It's what your account is; there's nothing else behind it."; font-size: 12px; }
-        Text { text: AppState.account-id; font-family: "monospace"; color: Theme.text; wrap: word-wrap; font-size: 12px; }
+        Text { text: AppState.account-id; font-family: "DejaVu Sans Mono"; color: Theme.text; wrap: word-wrap; font-size: 12px; }
     }
     FieldLabel { text: "USERNAME (OPTIONAL)"; }
     Muted { text: "Lets people find you. It's published to the public key log so nobody can swap your key."; font-size: 12px; }
@@ -56,7 +56,7 @@ component Account inherits VerticalLayout {
         Btn { text: "Save"; kind: "primary"; clicked => { Backend.set-username(username.text); } }
     }
     FieldLabel { text: "SAFETY NUMBER"; }
-    Muted { text: AppState.safety-number != "" ? AppState.safety-number : "Appears once you have an identity. Compare it in person to verify each other."; font-family: AppState.safety-number != "" ? "monospace" : ""; }
+    Muted { text: AppState.safety-number != "" ? AppState.safety-number : "Appears once you have an identity. Compare it in person to verify each other."; font-family: AppState.safety-number != "" ? "DejaVu Sans Mono" : ""; }
     Divider { }
     if !AppState.has-identity: HorizontalLayout {
         alignment: start;
@@ -99,7 +99,7 @@ component Devices inherits VerticalLayout {
     HorizontalLayout {
         spacing: 8px;
         Btn { text: "Show link code"; kind: "primary"; clicked => { Backend.start-device-link(); } }
-        if AppState.link-code != "": Text { text: AppState.link-code; font-family: "monospace"; color: Theme.text; vertical-alignment: center; }
+        if AppState.link-code != "": Text { text: AppState.link-code; font-family: "DejaVu Sans Mono"; color: Theme.text; vertical-alignment: center; }
     }
     HorizontalLayout {
         spacing: 8px;

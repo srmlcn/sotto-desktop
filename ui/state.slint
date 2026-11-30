@@ -103,10 +103,10 @@ export global AppState {
     // This device has a saved identity (so onboarding is about unlocking it).
     in property <bool> has-identity;
     in property <Gap> identity-gap;
-    // The new recovery phrase, each word numbered ("1. word"). Empty once confirmed.
-    in property <[string]> recovery-words;
-    // 1-based positions the confirmation quiz asks for.
-    in property <[int]> quiz-positions;
+    // The new recovery phrase, uppercase, words separated by spaces. Empty once confirmed.
+    in property <string> recovery-phrase;
+    // The phrase was copied to the clipboard (shows the auto-clear note).
+    in property <bool> phrase-copied;
 
     // Settings overlay
     in property <string> profile-name: "Guest";
@@ -138,7 +138,10 @@ export global Alert {
 export global Backend {
     // Onboarding. Passphrases are passed twice where the user types them twice.
     callback create-identity(string, string);
-    callback confirm-phrase(string, string, string);
+    // Copies the new recovery phrase; the clipboard is cleared after 2 minutes if unchanged.
+    callback copy-phrase();
+    // The whole phrase as typed or pasted.
+    callback confirm-phrase(string);
     callback restore-identity(string, string, string);
     callback unlock(string);
     callback remove-identity();

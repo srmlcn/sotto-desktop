@@ -63,54 +63,56 @@ component Create inherits VerticalLayout {
     }
 }
 
-// The 24 words in three columns, numbered down each column like a paper backup card.
-component PhraseGrid inherits Rectangle {
-    property <length> row-h: 28px;
-    height: 8 * row-h + 16px;
+// The 24 words as one block of uppercase monospace text, in reading order.
+component PhraseBlock inherits Rectangle {
     background: Theme.raised;
     border-radius: 8px;
-    for w[i] in AppState.recovery-words: Text {
-        x: 12px + Math.floor(i / 8) * ((root.width - 24px) / 3);
-        y: 8px + Math.mod(i, 8) * root.row-h;
-        width: (root.width - 24px) / 3;
-        height: root.row-h;
-        text: w;
+    height: phrase-text.preferred-height + 28px;
+    phrase-text := Text {
+        x: 14px;
+        y: 14px;
+        width: root.width - 28px;
+        text: AppState.recovery-phrase;
         color: Theme.text;
-        font-family: "monospace";
-        font-size: 14px;
-        vertical-alignment: center;
+        font-family: "DejaVu Sans Mono";
+        font-size: 16px;
+        letter-spacing: 0.5px;
+        wrap: word-wrap;
     }
 }
 
 component Phrase inherits VerticalLayout {
     spacing: 10px;
-    Title { text: "Write down your recovery phrase"; }
+    Title { text: "Save your recovery phrase"; }
     Muted {
-        text: "These 24 words are your account. They're the only way to get it back if you lose this computer or forget your passphrase. Write them on paper, in order. Don't screenshot them or save them in a file, and never share them with anyone, including us.";
+        text: "These 24 words are your account. They're the only way to get it back if you lose this computer or forget your passphrase. Keep them somewhere safe, and never share them with anyone, including us.";
         horizontal-alignment: center;
     }
-    PhraseGrid { }
-    Action { text: "I wrote them down"; clicked => { AppState.onboarding-step = "quiz"; } }
+    PhraseBlock { }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        Btn { text: AppState.phrase-copied ? "Copied" : "Copy"; clicked => { Backend.copy-phrase(); } }
+    }
+    if AppState.phrase-copied: Muted {
+        text: "Your clipboard will be cleared in 2 minutes if it still holds the phrase.";
+        font-size: 12px;
+        horizontal-alignment: center;
+    }
+    Action { text: "I saved it"; clicked => { AppState.onboarding-step = "quiz"; } }
 }
 
 component Quiz inherits VerticalLayout {
     spacing: 10px;
     Title { text: "Check your copy"; }
-    Muted { text: "Type these three words from your paper copy. Nothing is saved until they match."; horizontal-alignment: center; }
-    FieldLabel { text: "WORD #" + AppState.quiz-positions[0]; }
-    w1 := LineEdit { }
-    FieldLabel { text: "WORD #" + AppState.quiz-positions[1]; }
-    w2 := LineEdit { }
-    FieldLabel { text: "WORD #" + AppState.quiz-positions[2]; }
-    w3 := LineEdit {
-        accepted => { if (!AppState.onboarding-busy) { Backend.confirm-phrase(w1.text, w2.text, w3.text); } }
-    }
+    Muted { text: "Type or paste your recovery phrase. Nothing is saved until it matches."; horizontal-alignment: center; }
+    typed := TextEdit { placeholder-text: "WORD1 WORD2 WORD3 …"; height: 96px; wrap: word-wrap; font-size: 14px; }
     HorizontalLayout {
         spacing: 8px;
-        Btn { text: "Show the words again"; kind: "ghost"; clicked => { if (!AppState.onboarding-busy) { AppState.onboarding-step = "phrase"; } } }
+        Btn { text: "Show the phrase again"; kind: "ghost"; clicked => { if (!AppState.onboarding-busy) { AppState.onboarding-step = "phrase"; } } }
         Action {
             text: AppState.onboarding-busy ? "Saving…" : "Finish";
-            clicked => { if (!AppState.onboarding-busy) { Backend.confirm-phrase(w1.text, w2.text, w3.text); } }
+            clicked => { if (!AppState.onboarding-busy) { Backend.confirm-phrase(typed.text); } }
         }
     }
 }
