@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Sotto
+Comment=Private chat, voice and communities
+Exec=sotto-desktop
+Icon=sotto
+Categories=Network;InstantMessaging;Chat;
+Terminal=false
