@@ -17,8 +17,10 @@
 set -euo pipefail
 
 tag="${1:?usage: $0 vMARKETING.BREAKING.FEATURE.FIX}"
-if [[ ! "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-  echo "error: '$tag' is not vMARKETING.BREAKING.FEATURE.FIX (four numbers, no leading zeros), e.g. v0.0.1.0" >&2
+# At most three digits per part, so the range checks below can't overflow.
+part='(0|[1-9][0-9]{0,2})'
+if [[ ! "$tag" =~ ^v$part\.$part\.$part\.$part$ ]]; then
+  echo "error: '$tag' is not vMARKETING.BREAKING.FEATURE.FIX (four numbers of up to three digits, no leading zeros), e.g. v0.0.1.0" >&2
   exit 1
 fi
 marketing=${BASH_REMATCH[1]} breaking=${BASH_REMATCH[2]} feature=${BASH_REMATCH[3]} fix=${BASH_REMATCH[4]}

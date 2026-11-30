@@ -57,7 +57,9 @@ to change to three numbers, because the store requires that.
    three platforms and publishes a GitHub Release with generated notes and these files:
    - `sotto-<version>-macos-universal.dmg` (Apple silicon and Intel, macOS 11+)
    - `sotto-<version>-windows-x86_64.zip` (portable `Sotto.exe`)
-   - `sotto-<version>-linux-x86_64.tar.gz` (binary, `.desktop` file and icon)
+   - `sotto-<version>-linux-x86_64.tar.gz` (binary, menu entry and icon; run
+     `./install.sh` inside it to add Sotto to your app launcher, or run
+     `./sotto-desktop` directly)
    - `SHA256SUMS.txt`
 
 If a build fails, nothing is published. Delete the tag (`git push --delete origin
