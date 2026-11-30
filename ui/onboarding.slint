@@ -1,8 +1,179 @@
-import { TextEdit } from "std-widgets.slint";
+import { LineEdit, TextEdit } from "std-widgets.slint";
 import { AppState, Backend } from "state.slint";
-import { Btn, Card, Divider, GapBanner, Muted, Theme } from "common.slint";
+import { Btn, Card, Divider, FieldLabel, GapBanner, Muted, Theme } from "common.slint";
 
-// Full-window welcome shown before the chat shell.
+// Shown under passphrase fields: what the passphrase protects, and why it's the weak tier.
+component PassphraseNote inherits Muted {
+    text: "Your keys stay on this computer, sealed with this passphrase. Sotto can't reset it for you. Touch ID and Windows Hello unlock are on the way; until then, pick something long.";
+    font-size: 12px;
+}
+
+component Title inherits Text {
+    font-size: 22px;
+    font-weight: 700;
+    color: Theme.text;
+    horizontal-alignment: center;
+    wrap: word-wrap;
+}
+
+// Primary action that ignores clicks while a slow call (key derivation) is running.
+component Action inherits Btn {
+    kind: "primary";
+    horizontal-stretch: 1;
+}
+
+component Welcome inherits VerticalLayout {
+    spacing: 12px;
+    HorizontalLayout {
+        alignment: center;
+        Image { source: @image-url("../assets/icon.svg"); width: 64px; height: 64px; }
+    }
+    Title { text: "Welcome to Sotto"; }
+    Muted {
+        text: "Private chat, voice and communities. No phone number, no email. Your account is a key that lives on your devices, and we can't read anything you send.";
+        horizontal-alignment: center;
+    }
+    GapBanner { gap: AppState.identity-gap; }
+    Action { text: "Create my account"; clicked => { AppState.onboarding-step = "create"; } }
+    Btn { text: "I have a recovery phrase"; horizontal-stretch: 1; clicked => { AppState.onboarding-step = "restore"; } }
+    HorizontalLayout {
+        alignment: center;
+        Btn { text: "Look around first"; kind: "ghost"; clicked => { Backend.skip-onboarding(); } }
+    }
+}
+
+component Create inherits VerticalLayout {
+    spacing: 10px;
+    Title { text: "Protect this device"; }
+    PassphraseNote { }
+    FieldLabel { text: "PASSPHRASE"; }
+    pass := LineEdit { input-type: password; placeholder-text: "At least 8 characters"; }
+    FieldLabel { text: "TYPE IT AGAIN"; }
+    again := LineEdit {
+        input-type: password;
+        accepted => { if (!AppState.onboarding-busy) { Backend.create-identity(pass.text, again.text); } }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Btn { text: "Back"; kind: "ghost"; clicked => { if (!AppState.onboarding-busy) { AppState.onboarding-step = "welcome"; } } }
+        Action {
+            text: AppState.onboarding-busy ? "Creating your keys…" : "Create my keys";
+            clicked => { if (!AppState.onboarding-busy) { Backend.create-identity(pass.text, again.text); } }
+        }
+    }
+}
+
+// The 24 words in three columns, numbered down each column like a paper backup card.
+component PhraseGrid inherits Rectangle {
+    property <length> row-h: 28px;
+    height: 8 * row-h + 16px;
+    background: Theme.raised;
+    border-radius: 8px;
+    for w[i] in AppState.recovery-words: Text {
+        x: 12px + Math.floor(i / 8) * ((root.width - 24px) / 3);
+        y: 8px + Math.mod(i, 8) * root.row-h;
+        width: (root.width - 24px) / 3;
+        height: root.row-h;
+        text: w;
+        color: Theme.text;
+        font-family: "monospace";
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+}
+
+component Phrase inherits VerticalLayout {
+    spacing: 10px;
+    Title { text: "Write down your recovery phrase"; }
+    Muted {
+        text: "These 24 words are your account. They're the only way to get it back if you lose this computer or forget your passphrase. Write them on paper, in order. Don't screenshot them or save them in a file, and never share them with anyone, including us.";
+        horizontal-alignment: center;
+    }
+    PhraseGrid { }
+    Action { text: "I wrote them down"; clicked => { AppState.onboarding-step = "quiz"; } }
+}
+
+component Quiz inherits VerticalLayout {
+    spacing: 10px;
+    Title { text: "Check your copy"; }
+    Muted { text: "Type these three words from your paper copy. Nothing is saved until they match."; horizontal-alignment: center; }
+    FieldLabel { text: "WORD #" + AppState.quiz-positions[0]; }
+    w1 := LineEdit { }
+    FieldLabel { text: "WORD #" + AppState.quiz-positions[1]; }
+    w2 := LineEdit { }
+    FieldLabel { text: "WORD #" + AppState.quiz-positions[2]; }
+    w3 := LineEdit {
+        accepted => { if (!AppState.onboarding-busy) { Backend.confirm-phrase(w1.text, w2.text, w3.text); } }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Btn { text: "Show the words again"; kind: "ghost"; clicked => { if (!AppState.onboarding-busy) { AppState.onboarding-step = "phrase"; } } }
+        Action {
+            text: AppState.onboarding-busy ? "Saving…" : "Finish";
+            clicked => { if (!AppState.onboarding-busy) { Backend.confirm-phrase(w1.text, w2.text, w3.text); } }
+        }
+    }
+}
+
+component Restore inherits VerticalLayout {
+    spacing: 10px;
+    Title { text: "Restore your account"; }
+    Muted { text: "Enter your 24 words in order. Your account comes back as it was. Messages come back only from a backup or another device of yours."; horizontal-alignment: center; }
+    phrase := TextEdit { placeholder-text: "word1 word2 word3 …"; height: 84px; wrap: word-wrap; }
+    PassphraseNote { }
+    FieldLabel { text: "NEW PASSPHRASE FOR THIS DEVICE"; }
+    pass := LineEdit { input-type: password; placeholder-text: "At least 8 characters"; }
+    FieldLabel { text: "TYPE IT AGAIN"; }
+    again := LineEdit {
+        input-type: password;
+        accepted => { if (!AppState.onboarding-busy) { Backend.restore-identity(phrase.text, pass.text, again.text); } }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Btn { text: "Back"; kind: "ghost"; clicked => { if (!AppState.onboarding-busy) { AppState.onboarding-step = AppState.has-identity ? "unlock" : "welcome"; } } }
+        Action {
+            text: AppState.onboarding-busy ? "Restoring…" : "Restore";
+            clicked => { if (!AppState.onboarding-busy) { Backend.restore-identity(phrase.text, pass.text, again.text); } }
+        }
+    }
+}
+
+component Unlock inherits VerticalLayout {
+    property <bool> confirm-remove;
+    spacing: 10px;
+    HorizontalLayout {
+        alignment: center;
+        Image { source: @image-url("../assets/icon.svg"); width: 56px; height: 56px; }
+    }
+    Title { text: "Welcome back"; }
+    Muted { text: "Sotto is locked. Enter your passphrase to open it."; horizontal-alignment: center; }
+    pass := LineEdit {
+        input-type: password;
+        placeholder-text: "Passphrase";
+        accepted => { if (!AppState.onboarding-busy) { Backend.unlock(pass.text); } }
+    }
+    Action {
+        text: AppState.onboarding-busy ? "Unlocking…" : "Unlock";
+        clicked => { if (!AppState.onboarding-busy) { Backend.unlock(pass.text); } }
+    }
+    Divider { }
+    if !confirm-remove: HorizontalLayout {
+        alignment: center;
+        Btn { text: "Forgot your passphrase?"; kind: "ghost"; clicked => { confirm-remove = true; } }
+    }
+    if confirm-remove: Card {
+        title: "Start over on this device";
+        Muted { text: "This removes your account from this computer. You can bring it back with your 24-word recovery phrase. Without the phrase, it's gone for good."; }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+            Btn { text: "Cancel"; kind: "ghost"; clicked => { confirm-remove = false; } }
+            Btn { text: AppState.onboarding-busy ? "Removing…" : "Remove and restore"; kind: "danger"; clicked => { if (!AppState.onboarding-busy) { Backend.remove-identity(); } } }
+        }
+    }
+}
+
+// Full-window onboarding shown before the chat shell: create, back up, restore, unlock.
 export component Onboarding inherits Rectangle {
     background: Theme.rail;
     VerticalLayout {
@@ -15,43 +186,16 @@ export component Onboarding inherits Rectangle {
                 border-radius: 12px;
                 drop-shadow-blur: 24px;
                 drop-shadow-color: #00000040;
-                max-width: 520px;
-                preferred-width: 520px;
+                max-width: 560px;
+                preferred-width: 560px;
                 VerticalLayout {
                     padding: 28px;
-                    spacing: 12px;
-                    HorizontalLayout {
-                        alignment: center;
-                        Image { source: @image-url("../assets/icon.svg"); width: 64px; height: 64px; }
-                    }
-                    Text { text: "Welcome to Sotto"; font-size: 24px; font-weight: 700; color: Theme.text; horizontal-alignment: center; }
-                    Muted {
-                        text: "Private chat, voice and communities. No phone number, no email. Your account is a key that lives on this device, and we can't read anything you send.";
-                        horizontal-alignment: center;
-                    }
-                    Muted { text: AppState.identity-text; horizontal-alignment: center; font-size: 12px; }
-                    GapBanner { gap: AppState.identity-gap; }
-                    Btn { text: "Create my account"; kind: "primary"; horizontal-stretch: 1; clicked => { Backend.create-identity(); } }
-                    if AppState.recovery-phrase != "": Card {
-                        title: "Your recovery phrase";
-                        Muted { text: "Write these 24 words down. They are the only way back into your account."; }
-                        Text {
-                            text: AppState.recovery-phrase;
-                            color: Theme.text;
-                            wrap: word-wrap;
-                            font-family: "monospace";
-                        }
-                    }
-                    Divider { }
-                    Text { text: "Already have an account?"; font-weight: 700; color: Theme.text; }
-                    phrase := TextEdit { placeholder-text: "Enter your 24-word recovery phrase"; height: 72px; wrap: word-wrap; }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Btn { text: "Restore"; clicked => { Backend.restore-identity(phrase.text); } }
-                        Btn { text: "Unlock this device"; clicked => { Backend.unlock(); } }
-                        Rectangle { horizontal-stretch: 1; }
-                        Btn { text: "Skip for now"; kind: "ghost"; clicked => { Backend.skip-onboarding(); } }
-                    }
+                    if AppState.onboarding-step == "welcome": Welcome { }
+                    if AppState.onboarding-step == "create": Create { }
+                    if AppState.onboarding-step == "phrase": Phrase { }
+                    if AppState.onboarding-step == "quiz": Quiz { }
+                    if AppState.onboarding-step == "restore": Restore { }
+                    if AppState.onboarding-step == "unlock": Unlock { }
                 }
             }
         }

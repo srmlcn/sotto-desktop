@@ -63,12 +63,13 @@ pub fn words(s: &str) -> Vec<String> {
     s.split_whitespace().map(str::to_owned).collect()
 }
 
-pub fn identity_text(s: IdentityState) -> &'static str {
-    match s {
-        IdentityState::None => "No identity on this device yet.",
-        IdentityState::Locked => "Identity found. Unlock with biometrics or PIN.",
-        IdentityState::Unlocked => "Unlocked.",
-    }
+/// The recovery words numbered for writing down ("1. word"), in order.
+pub fn numbered_words(words: &[String]) -> Vec<SharedString> {
+    words
+        .iter()
+        .enumerate()
+        .map(|(i, w)| format!("{}. {w}", i + 1).into())
+        .collect()
 }
 
 /// First letter or digit of a name, uppercased, for avatars.
@@ -262,6 +263,15 @@ fn human_size(mut n: u64) -> String {
 mod tests {
     use super::*;
     use sotto_core::Feature;
+
+    #[test]
+    fn recovery_words_are_numbered_in_order() {
+        let words: Vec<String> = (1..=24).map(|i| format!("w{i}")).collect();
+        let n = numbered_words(&words);
+        assert_eq!(n.len(), 24);
+        assert_eq!(n[0].as_str(), "1. w1");
+        assert_eq!(n[23].as_str(), "24. w24");
+    }
 
     #[test]
     fn items_get_an_initial() {

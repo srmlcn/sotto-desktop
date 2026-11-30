@@ -89,12 +89,44 @@ impl Bridge {
                     set_gap(&ui.global::<AppState>(), Gap::default());
                     on_ok(&ui, v);
                 }
+                // "No identity yet" / "locked" while looking around: the view stays empty.
+                Err(CoreError::InvalidState { .. }) => {}
                 Err(e) => match gap_for(&e) {
                     Some(gap) => set_gap(&ui.global::<AppState>(), gap),
                     None => show_alert(&ui, &e),
                 },
             });
         });
+    }
+
+    /// Runs a slow onboarding call (key derivation takes a moment) with the buttons
+    /// showing progress. Errors open the alert.
+    fn onboard<T, Fut, Ok>(&self, call: impl FnOnce(Arc<Core>) -> Fut, on_ok: Ok)
+    where
+        T: Send + 'static,
+        Fut: Future<Output = Result<T, CoreError>> + Send + 'static,
+        Ok: FnOnce(&AppWindow, T) + Send + 'static,
+    {
+        self.state(|st| st.set_onboarding_busy(true));
+        let fut = call(self.core.clone());
+        let ui = self.ui.clone();
+        self.rt.spawn(async move {
+            let res = fut.await;
+            let _ = ui.upgrade_in_event_loop(move |ui| {
+                ui.global::<AppState>().set_onboarding_busy(false);
+                match res {
+                    Ok(v) => on_ok(&ui, v),
+                    Err(e) => show_alert(&ui, &e),
+                }
+            });
+        });
+    }
+
+    /// Shows an error the UI found itself, before calling the core.
+    fn alert(&self, err: CoreError) {
+        if let Some(ui) = self.ui.upgrade() {
+            show_alert(&ui, &err);
+        }
     }
 
     /// Loads the account shown in the user panel and settings.
@@ -106,6 +138,7 @@ impl Bridge {
                 let name = p.username.unwrap_or_else(|| "Anonymous".to_owned());
                 st.set_profile_initial(initial(&name).into());
                 st.set_profile_name(name.into());
+                st.set_account_id(p.account.0.into());
                 st.set_safety_number(p.safety_number.into());
             },
             |st, g| st.set_profile_gap(g),
@@ -414,6 +447,27 @@ fn show_alert(ui: &AppWindow, err: &CoreError) {
             alert.set_body(sentence(message).into());
             alert.set_operation(SharedString::new());
         }
+        CoreError::WrongPassphrase => {
+            alert.set_not_implemented(false);
+            alert.set_eyebrow("LOCKED".into());
+            alert.set_title("Wrong passphrase".into());
+            alert.set_body("Try again. If you've forgotten it, choose \"Forgot your passphrase?\" and restore your account with your recovery phrase.".into());
+            alert.set_operation(SharedString::new());
+        }
+        CoreError::InvalidState { message } => {
+            alert.set_not_implemented(false);
+            alert.set_eyebrow("NOT RIGHT NOW".into());
+            alert.set_title("That can't happen yet".into());
+            alert.set_body(sentence(message).into());
+            alert.set_operation(SharedString::new());
+        }
+        CoreError::Storage { message } => {
+            alert.set_not_implemented(false);
+            alert.set_eyebrow("STORAGE PROBLEM".into());
+            alert.set_title("Sotto couldn't read or save your data".into());
+            alert.set_body(sentence(message).into());
+            alert.set_operation(SharedString::new());
+        }
     }
     alert.set_open(true);
 }
@@ -447,24 +501,81 @@ fn wire(ui: &AppWindow, b: &Bridge) {
     }
 
     // Onboarding
-    on!(on_create_identity, |b| b.act(
-        |c| async move { c.create_identity().await },
-        |ui, id| ui
-            .global::<AppState>()
-            .set_recovery_phrase(phrase_text(&id.recovery_phrase).into()),
-    ));
-    on!(on_restore_identity, |b, phrase| {
+    on!(on_create_identity, |b, pass, again| {
+        if pass != again {
+            return b.alert(CoreError::invalid_input("the two passphrases don't match"));
+        }
+        b.onboard(
+            move |c| async move {
+                c.create_identity(DeviceProtection::Passphrase(pass.into()))
+                    .await
+            },
+            |ui, id| {
+                let st = ui.global::<AppState>();
+                st.set_recovery_words(model(numbered_words(&id.recovery_phrase).into_iter()));
+                st.set_quiz_positions(model(id.confirm_positions.iter().map(|p| i32::from(*p))));
+                st.set_onboarding_step("phrase".into());
+            },
+        );
+    });
+    on!(on_confirm_phrase, |b, w1, w2, w3| {
         let b2 = b.clone();
-        b.act(
-            move |c| async move { c.restore_identity(words(&phrase)).await },
+        b.onboard(
+            move |c| async move { c.confirm_recovery_phrase(vec![w1, w2, w3]).await },
+            move |ui, ()| {
+                let st = ui.global::<AppState>();
+                st.set_recovery_words(model(std::iter::empty()));
+                st.set_quiz_positions(model(std::iter::empty()));
+                st.set_has_identity(true);
+                b2.enter_app();
+            },
+        );
+    });
+    on!(on_restore_identity, |b, phrase, pass, again| {
+        if pass != again {
+            return b.alert(CoreError::invalid_input("the two passphrases don't match"));
+        }
+        let b2 = b.clone();
+        b.onboard(
+            move |c| async move {
+                c.restore_identity(words(&phrase), DeviceProtection::Passphrase(pass.into()))
+                    .await
+            },
+            move |ui, _| {
+                ui.global::<AppState>().set_has_identity(true);
+                b2.enter_app();
+            },
+        );
+    });
+    on!(on_unlock, |b, pass| {
+        let b2 = b.clone();
+        b.onboard(
+            move |c| async move { c.unlock(pass.into()).await },
             move |_, _| b2.enter_app(),
         );
     });
-    on!(on_unlock, |b| {
-        let b2 = b.clone();
-        b.act(
-            |c| async move { c.unlock().await },
-            move |_, ()| b2.enter_app(),
+    on!(on_remove_identity, |b| {
+        // Never race an unlock or restore that's still running.
+        if b.state(|st| st.get_onboarding_busy()) {
+            return;
+        }
+        // From the unlock screen this is "forgot passphrase": go straight to restore.
+        // Decided now, when the user asked, not when removal finishes.
+        let next = if b.state(|st| st.get_view() == "onboarding") {
+            "restore"
+        } else {
+            "welcome"
+        };
+        b.onboard(
+            |c| async move { c.remove_identity().await },
+            move |ui, ()| {
+                let st = ui.global::<AppState>();
+                clear_account(&st);
+                st.set_has_identity(false);
+                st.set_overlay(SharedString::new());
+                st.set_onboarding_step(next.into());
+                st.set_view("onboarding".into());
+            },
         );
     });
     on!(on_skip_onboarding, |b| b.enter_app());
@@ -764,20 +875,28 @@ fn wire(ui: &AppWindow, b: &Bridge) {
         |c| async move { c.lock().await },
         |ui, ()| {
             let st = ui.global::<AppState>();
+            clear_account(&st);
             st.set_overlay(SharedString::new());
+            st.set_onboarding_step(
+                if st.get_has_identity() {
+                    "unlock"
+                } else {
+                    "welcome"
+                }
+                .into(),
+            );
             st.set_view("onboarding".into());
         },
     ));
 }
 
-/// Numbers the recovery words so they're easy to copy down in order.
-fn phrase_text(words: &[String]) -> String {
-    words
-        .iter()
-        .enumerate()
-        .map(|(i, w)| format!("{:>2}. {w}", i + 1))
-        .collect::<Vec<_>>()
-        .join("   ")
+/// Forgets what the shell showed about the account (on lock or removal).
+fn clear_account(st: &AppState) {
+    st.set_profile_name("Guest".into());
+    st.set_profile_initial("?".into());
+    st.set_account_id(SharedString::new());
+    st.set_safety_number(SharedString::new());
+    st.set_devices(model(std::iter::empty()));
 }
 
 fn set_call(ui: &AppWindow, call: CallInfo) {
@@ -792,10 +911,51 @@ fn set_call(ui: &AppWindow, call: CallInfo) {
     st.set_call_id(call.id.0.into());
 }
 
+/// Where the identity vault and (later) the encrypted database live. `SOTTO_DATA_DIR`
+/// overrides it, e.g. to run two instances side by side.
 fn data_dir() -> PathBuf {
-    // The real per-platform location arrives with the encrypted store (milestone 2).
-    std::env::var_os("SOTTO_DATA_DIR")
-        .map_or_else(|| std::env::temp_dir().join("sotto"), PathBuf::from)
+    if let Some(dir) = std::env::var_os("SOTTO_DATA_DIR") {
+        return PathBuf::from(dir);
+    }
+    let home = || std::env::var_os("HOME").map(PathBuf::from);
+    let base = if cfg!(target_os = "windows") {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        home().map(|h| h.join("Library/Application Support"))
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| home().map(|h| h.join(".local/share")))
+    };
+    let name = if cfg!(any(target_os = "windows", target_os = "macos")) {
+        "Sotto"
+    } else {
+        "sotto"
+    };
+    base.unwrap_or_else(std::env::temp_dir).join(name)
+}
+
+/// The name this device shows in the device list: the computer's name if we can read it.
+fn device_name() -> String {
+    let from_env = |k| std::env::var(k).ok();
+    let name = if cfg!(target_os = "windows") {
+        from_env("COMPUTERNAME")
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("scutil")
+            .args(["--get", "ComputerName"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+    } else {
+        std::fs::read_to_string("/etc/hostname")
+            .ok()
+            .or_else(|| from_env("HOSTNAME"))
+    };
+    name.map(|n| n.trim().to_owned())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "This computer".to_owned())
 }
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -808,9 +968,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let ui = AppWindow::new()?;
     let bridge = Bridge {
-        core: Arc::new(Core::new(CoreConfig {
-            data_dir: data_dir(),
-        })),
+        core: Arc::new(Core::new(CoreConfig::new(data_dir(), device_name()))),
         rt: runtime.handle().clone(),
         ui: ui.as_weak(),
         conversations: Arc::default(),
@@ -821,23 +979,18 @@ fn main() -> Result<(), slint::PlatformError> {
     st.set_core_version(bridge.core.version().into());
     wire(&ui, &bridge);
 
-    // A device with an identity goes straight to the app; otherwise start at Welcome.
-    let state = runtime.block_on(bridge.core.identity_state());
-    st.set_identity_text(
-        state
-            .as_ref()
-            .map_or("Identity status unavailable.", |s| identity_text(*s))
-            .into(),
-    );
-    match state {
+    // A device with a saved identity starts at Unlock; otherwise at Welcome.
+    match runtime.block_on(bridge.core.identity_state()) {
         Ok(IdentityState::None) => {}
-        Ok(_) => bridge.enter_app(),
-        Err(e) => {
-            if let Some(gap) = gap_for(&e) {
-                st.set_identity_text(SharedString::new());
-                st.set_identity_gap(gap);
-            }
+        Ok(IdentityState::Locked) => {
+            st.set_has_identity(true);
+            st.set_onboarding_step("unlock".into());
         }
+        Ok(IdentityState::Unlocked) => bridge.enter_app(),
+        Err(e) => match gap_for(&e) {
+            Some(gap) => st.set_identity_gap(gap),
+            None => show_alert(&ui, &e),
+        },
     }
 
     ui.run()

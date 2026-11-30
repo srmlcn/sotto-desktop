@@ -77,7 +77,8 @@ export component Pill inherits Rectangle {
     }
 }
 
-// Our own button so the accent matches Sotto's palette on every platform.
+// Our own button so the accent matches Sotto's palette on every platform. Reachable with
+// Tab and pressed with Enter or Space, like a native button.
 export component Btn inherits Rectangle {
     in property <string> text;
     // "primary", "secondary", "danger" or "ghost"
@@ -87,13 +88,27 @@ export component Btn inherits Rectangle {
     horizontal-stretch: 0;
     vertical-stretch: 0;
     border-radius: 6px;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: Theme.accent.brighter(30%);
     background: kind == "primary" ? (touch.has-hover ? Theme.accent.darker(15%) : Theme.accent)
         : kind == "danger" ? (touch.has-hover ? Theme.danger.darker(15%) : Theme.danger)
-        : kind == "ghost" ? (touch.has-hover ? Theme.hover : transparent)
+        : kind == "ghost" ? (touch.has-hover || focus.has-focus ? Theme.hover : transparent)
         : (touch.has-hover ? Theme.selected : Theme.hover);
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
     }
     HorizontalLayout {
         padding-left: 14px;
