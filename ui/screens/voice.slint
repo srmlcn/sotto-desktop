@@ -1,0 +1,45 @@
+import { Button, LineEdit } from "std-widgets.slint";
+import { AppState, Backend } from "../state.slint";
+import { Card, Muted, ScreenHeader } from "../common.slint";
+
+export component VoiceScreen inherits VerticalLayout {
+    spacing: 14px;
+    ScreenHeader {
+        title: "Voice and video";
+        subtitle: "1:1 calls go direct when possible. Voice channels go through an SFU that forwards encrypted frames it can't decode.";
+    }
+    HorizontalLayout {
+        spacing: 14px;
+        Card {
+            title: "Call someone";
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 8px;
+                conversation := LineEdit { placeholder-text: "Conversation ID"; }
+                Button { text: "Voice call"; primary: true; clicked => { Backend.start-call(conversation.text, false); } }
+                Button { text: "Video call"; clicked => { Backend.start-call(conversation.text, true); } }
+            }
+        }
+        Card {
+            title: "Join a voice channel";
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 8px;
+                channel := LineEdit { placeholder-text: "Voice channel ID"; }
+                Button { text: "Join"; primary: true; clicked => { Backend.join-voice-channel(channel.text); } }
+            }
+        }
+    }
+    Card {
+        title: "Current call";
+        Muted { text: AppState.call-status; }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            vertical-stretch: 0;
+            Button { text: AppState.muted ? "Unmute" : "Mute"; clicked => { Backend.set-muted(AppState.call-id, !AppState.muted); } }
+            Button { text: "Leave"; clicked => { Backend.leave-call(AppState.call-id); } }
+        }
+    }
+    Rectangle { vertical-stretch: 1; }
+}

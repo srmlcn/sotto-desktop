@@ -1,8 +1,9 @@
 # sotto-desktop
 
-The Sotto desktop app: a Tauri 2 shell over
-[`sotto-core`](https://github.com/srmlcn/sotto-core). Sotto is end-to-end encrypted chat
-whose promise is "we run the servers and we provably can't read anything."
+The Sotto desktop app: a native [Slint](https://slint.dev) UI over
+[`sotto-core`](https://github.com/srmlcn/sotto-core), written entirely in Rust. There is no
+webview and no JavaScript toolchain. Sotto is end-to-end encrypted chat whose promise is
+"we run the servers and we provably can't read anything."
 
 ## Status: milestone 1 (desktop shell + stubbed core)
 
@@ -11,44 +12,48 @@ restore an identity), Direct messages, Groups, Communities, Channels, Voice and 
 Files, Go live, Contacts, Devices, Settings and Project status.
 
 Almost everything in the core is still a stub. When a screen loads data from an unbuilt
-feature it shows an inline notice, and when you press a button it shows an alert naming
-the feature, the call that was made and the milestone that delivers it. The sidebar dot
-next to each screen is its status, and **Project status** lists every feature as
-Not started, Stub, Working or Verified, read from the core itself.
+feature it shows an inline notice. When you press a button, an alert names the feature,
+the call that was made and the milestone that delivers it. The dot next to each screen
+in the sidebar is its status, and **Project status** lists every feature as Not started,
+Stub, Working or Verified, read from the core itself.
 
 ![Project status](docs/project-status.png)
 ![A NotImplemented alert](docs/not-implemented-alert.png)
 
-As milestones land, stubs in `sotto-core` are replaced behind the same signatures. The
-commands in `src-tauri/src/commands.rs` forward one-to-one to the core and hold no
-logic, so the UI doesn't need rewiring.
+As milestones land, stubs in `sotto-core` are replaced behind the same signatures and
+these screens start showing real data.
 
-## Layout
+## How it fits together
 
 ```
-src/                 # TypeScript UI, no framework
-  core.ts            # typed wrappers over the Tauri commands + mirrored core types
-  ui.ts              # DOM helpers, alerts, NotImplemented notices
+ui/
+  app.slint          # window, sidebar, alert dialog, screen switch
+  state.slint        # AppState (data Rust fills in), Backend (callbacks the UI fires)
+  common.slint       # cards, pills, notices, lists, theme colors
   screens/           # one file per screen
-src-tauri/
-  src/commands.rs    # one command per sotto-core method, pass-through only
-  src/lib.rs         # owns the Core, registers commands
-  tauri.conf.json    # strict CSP, frozen prototypes
+src/
+  main.rs            # owns the Core, runs calls on Tokio, writes results back to AppState
+  convert.rs         # sotto-core types -> UI structs (unit-tested)
 ```
 
-`sotto-core` is a git dependency pinned to a commit in `src-tauri/Cargo.toml`. Bump the
-`rev` when the core changes.
+The UI never calls the core directly. A button fires a `Backend` callback. `main.rs`
+runs the matching `sotto-core` call off the UI thread and writes the result into
+`AppState`. If the call fails, `main.rs` shows the error in the alert, or as an inline
+notice when the call was loading a screen.
+
+`sotto-core` is a git dependency pinned to a commit in `Cargo.toml`. Bump the `rev`
+when the core changes.
 
 ## Develop
 
-Prerequisites: Rust (toolchain pinned in `rust-toolchain.toml`), Node 22, and the
-[Tauri system dependencies](https://v2.tauri.app/start/prerequisites/) for your OS.
+Prerequisites: Rust (rustup installs the toolchain pinned in `rust-toolchain.toml`).
+On Linux, also install `libfontconfig-dev` and `libxkbcommon-dev` (Debian/Ubuntu names).
+macOS and Windows need nothing extra.
 
 ```sh
-npm install
-npm run tauri dev      # run the app
-npm run tauri build    # release bundle
+cargo run              # run the app
+cargo test             # unit tests
+cargo build --release  # optimized binary
 ```
 
-Opening `npm run dev` in a plain browser shows the UI with a warning, since there is
-no core to call outside Tauri.
+The UI uses Slint's Fluent style and follows the system light/dark setting.

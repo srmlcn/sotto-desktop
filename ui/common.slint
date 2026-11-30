@@ -1,0 +1,177 @@
+import { Palette } from "std-widgets.slint";
+import { Gap, ListItem } from "state.slint";
+
+// Status colors. Light values meet WCAG AA (>= 5:1) on their pill backgrounds.
+export global Theme {
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    out property <brush> muted: dark ? #97a2b1 : #5f6b7a;
+    out property <brush> card: dark ? #1a2029 : #ffffff;
+    out property <brush> page: dark ? #12161c : #f6f7f9;
+    out property <brush> sidebar: dark ? #161b22 : #eef0f3;
+    out property <brush> line: dark ? #2a323d : #dde1e7;
+    out property <brush> danger: dark ? #e0645c : #b4322b;
+    out property <brush> banner: dark ? #3a2c12 : #fdf3e1;
+
+    pure public function fg(status: string) -> brush {
+        if status == "stub" { return dark ? #e0a84a : #8a5a12; }
+        if status == "working" { return dark ? #6aa5e6 : #2563a8; }
+        if status == "verified" || status == "pass" { return dark ? #5bb38a : #23654a; }
+        if status == "fail" { return dark ? #e0645c : #b4322b; }
+        return dark ? #8b95a3 : #555e6b;
+    }
+    pure public function bg(status: string) -> brush {
+        if status == "stub" { return dark ? #3a2c12 : #fdf3e1; }
+        if status == "working" { return dark ? #182a40 : #e4eefa; }
+        if status == "verified" || status == "pass" { return dark ? #16302a : #e3f3eb; }
+        if status == "fail" { return dark ? #3a1c1a : #f9e3e1; }
+        return dark ? #242a33 : #eceef1;
+    }
+    pure public function label(status: string) -> string {
+        if status == "stub" { return "Stub"; }
+        if status == "working" { return "Working"; }
+        if status == "verified" { return "Verified"; }
+        if status == "notStarted" { return "Not started"; }
+        if status == "pass" { return "Pass"; }
+        if status == "fail" { return "Fail"; }
+        if status == "notRun" { return "Not run"; }
+        return status;
+    }
+}
+
+export component Pill inherits Rectangle {
+    in property <string> status;
+    in property <string> text: Theme.label(status);
+    background: Theme.bg(status);
+    border-radius: self.height / 2;
+    horizontal-stretch: 0;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        padding-top: 1px;
+        padding-bottom: 1px;
+        Text {
+            text: root.text;
+            color: Theme.fg(root.status);
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component Dot inherits Rectangle {
+    in property <string> status;
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: Theme.fg(status);
+    visible: status != "";
+}
+
+export component Card inherits Rectangle {
+    in property <string> title;
+    background: Theme.card;
+    border-color: Theme.line;
+    border-width: 1px;
+    border-radius: 10px;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 8px;
+        // Keep rows at their natural height when a card is taller than its content.
+        alignment: start;
+        if root.title != "": Text {
+            text: root.title;
+            font-size: 15px;
+            font-weight: 700;
+        }
+        @children
+    }
+}
+
+// Inline notice for a section whose data comes from an unbuilt feature.
+export component GapBanner inherits Rectangle {
+    in property <Gap> gap;
+    visible: gap.shown;
+    height: gap.shown ? self.preferred-height : 0;
+    background: Theme.banner;
+    border-radius: 8px;
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 10px;
+        alignment: start;
+        Pill {
+            status: "stub";
+            vertical-stretch: 0;
+            height: self.preferred-height;
+        }
+        Text {
+            text: root.gap.feature + " isn't built yet (" + root.gap.milestone + "). " + root.gap.operation + " returned NotImplemented.";
+            wrap: word-wrap;
+            font-size: 13px;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+export component Muted inherits Text {
+    color: Theme.muted;
+    wrap: word-wrap;
+}
+
+export component Empty inherits Text {
+    color: Theme.muted;
+    font-italic: true;
+    wrap: word-wrap;
+}
+
+export component ScreenHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    spacing: 16px;
+    VerticalLayout {
+        spacing: 4px;
+        horizontal-stretch: 1;
+        Text {
+            text: root.title;
+            font-size: 22px;
+            font-weight: 700;
+        }
+        Muted {
+            text: root.subtitle;
+        }
+    }
+    VerticalLayout {
+        alignment: start;
+        @children
+    }
+}
+
+export component FieldLabel inherits Text {
+    font-weight: 600;
+    font-size: 13px;
+}
+
+export component ItemList inherits VerticalLayout {
+    in property <[ListItem]> items;
+    in property <string> empty;
+    in property <string> selected;
+    callback clicked(ListItem);
+    spacing: 4px;
+    for item in root.items: Rectangle {
+        border-radius: 7px;
+        border-width: 1px;
+        border-color: Theme.line;
+        background: item.id == root.selected ? Theme.bg("working") : touch.has-hover ? Theme.page : Theme.card;
+        touch := TouchArea {
+            clicked => { root.clicked(item); }
+        }
+        HorizontalLayout {
+            padding: 8px;
+            spacing: 8px;
+            Text { text: item.title; horizontal-stretch: 1; overflow: elide; }
+            if item.detail != "": Muted { text: item.detail; horizontal-stretch: 0; wrap: no-wrap; }
+            if item.badge != "": Pill { status: "working"; text: item.badge; }
+        }
+    }
+    if root.items.length == 0: Empty { text: root.empty; }
+}

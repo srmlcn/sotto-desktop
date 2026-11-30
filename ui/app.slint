@@ -1,0 +1,187 @@
+import { Button, Palette } from "std-widgets.slint";
+import { AppState, Alert, Backend, ScreenItem } from "state.slint";
+import { Dot, Muted, Theme } from "common.slint";
+import { OnboardingScreen } from "screens/onboarding.slint";
+import { DirectMessagesScreen, GroupsScreen } from "screens/conversations.slint";
+import { CommunitiesScreen, ChannelsScreen } from "screens/communities.slint";
+import { VoiceScreen } from "screens/voice.slint";
+import { FilesScreen } from "screens/files.slint";
+import { StreamingScreen } from "screens/streaming.slint";
+import { ContactsScreen } from "screens/contacts.slint";
+import { DevicesScreen } from "screens/devices.slint";
+import { SettingsScreen } from "screens/settings.slint";
+import { StatusScreen } from "screens/status.slint";
+
+export { AppState, Alert, Backend }
+
+component NavItem inherits Rectangle {
+    in property <ScreenItem> item;
+    property <bool> active: AppState.screen == item.id;
+    height: 30px;
+    border-radius: 7px;
+    background: active ? Theme.card : touch.has-hover ? Theme.line : transparent;
+    border-width: active ? 1px : 0;
+    border-color: Theme.line;
+    touch := TouchArea {
+        clicked => {
+            AppState.screen = root.item.id;
+            Backend.open-screen(root.item.id);
+        }
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        Text {
+            text: root.item.title;
+            vertical-alignment: center;
+            font-weight: root.active ? 600 : 400;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            Dot { status: root.item.status; }
+        }
+    }
+}
+
+component Sidebar inherits Rectangle {
+    background: Theme.sidebar;
+    width: 210px;
+    Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
+    VerticalLayout {
+        padding: 10px;
+        spacing: 2px;
+        alignment: start;
+        HorizontalLayout {
+            padding: 6px;
+            padding-bottom: 8px;
+            spacing: 8px;
+            Image { source: @image-url("../assets/icon.svg"); width: 26px; height: 26px; }
+            Text { text: "Sotto"; font-size: 17px; font-weight: 700; vertical-alignment: center; }
+        }
+        for item[i] in AppState.screens: VerticalLayout {
+            spacing: 2px;
+            // A group label above the first screen of each group.
+            if i == 0 || AppState.screens[i - 1].group != item.group: Text {
+                text: item.group;
+                font-size: 11px;
+                color: Theme.muted;
+                height: 26px;
+                vertical-alignment: bottom;
+            }
+            NavItem { item: item; }
+        }
+    }
+}
+
+component AlertDialog inherits Rectangle {
+    background: #0a0e1473;
+    // Swallow clicks behind the dialog.
+    TouchArea { }
+    Rectangle {
+        width: min(440px, parent.width - 32px);
+        height: body.preferred-height;
+        background: Theme.card;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000040;
+        body := VerticalLayout {
+            padding: 20px;
+            spacing: 6px;
+            Text {
+                text: Alert.eyebrow;
+                font-size: 11px;
+                font-weight: 700;
+                color: Alert.not-implemented ? Theme.fg("stub") : Theme.danger;
+            }
+            Text { text: Alert.title; font-size: 18px; font-weight: 700; wrap: word-wrap; }
+            Text { text: Alert.body; wrap: word-wrap; }
+            if Alert.operation != "": Muted { text: "Call: " + Alert.operation; font-family: "monospace"; font-size: 12px; }
+            HorizontalLayout {
+                padding-top: 8px;
+                spacing: 8px;
+                alignment: end;
+                if Alert.not-implemented: Button {
+                    text: "Open Project status";
+                    clicked => {
+                        Alert.dismiss();
+                        AppState.screen = "status";
+                        Backend.open-screen("status");
+                    }
+                }
+                ok := Button {
+                    text: "OK";
+                    primary: true;
+                    clicked => { Alert.dismiss(); }
+                }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Sotto";
+    icon: @image-url("../assets/icons/128x128.png");
+    preferred-width: 1180px;
+    preferred-height: 760px;
+    min-width: 820px;
+    min-height: 560px;
+    background: Theme.page;
+    default-font-size: 14px;
+
+    HorizontalLayout {
+        Sidebar { }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Rectangle {
+                background: Theme.banner;
+                height: banner.preferred-height;
+                banner := HorizontalLayout {
+                    padding-left: 20px;
+                    padding-top: 7px;
+                    padding-bottom: 7px;
+                    spacing: 4px;
+                    Text { text: "Milestone 1 preview: most features are stubs and say so when you use them."; font-size: 13px; }
+                    Text {
+                        text: "See Project status";
+                        font-size: 13px;
+                        color: Theme.fg("verified");
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { AppState.screen = "status"; Backend.open-screen("status"); }
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-top: 20px;
+                    padding-bottom: 24px;
+                    if AppState.screen == "onboarding": OnboardingScreen { }
+                    if AppState.screen == "dms": DirectMessagesScreen { }
+                    if AppState.screen == "groups": GroupsScreen { }
+                    if AppState.screen == "communities": CommunitiesScreen { }
+                    if AppState.screen == "channels": ChannelsScreen { }
+                    if AppState.screen == "voice": VoiceScreen { }
+                    if AppState.screen == "files": FilesScreen { }
+                    if AppState.screen == "streaming": StreamingScreen { }
+                    if AppState.screen == "contacts": ContactsScreen { }
+                    if AppState.screen == "devices": DevicesScreen { }
+                    if AppState.screen == "settings": SettingsScreen { }
+                    if AppState.screen == "status": StatusScreen { }
+                }
+            }
+        }
+    }
+
+    if Alert.open: AlertDialog {
+        width: root.width;
+        height: root.height;
+    }
+}

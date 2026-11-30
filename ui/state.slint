@@ -1,0 +1,184 @@
+// Data and callbacks shared between the Slint UI and Rust (src/main.rs).
+//
+// `AppState` is filled by Rust from sotto-core results. `Backend` callbacks are the
+// only way the UI asks for anything: each one maps to one sotto-core call, and the
+// Rust side shows errors (including NotImplemented) in the alert.
+
+// An unbuilt feature behind a screen section. `shown` is false when the data loaded.
+export struct Gap {
+    shown: bool,
+    feature: string,
+    operation: string,
+    milestone: string,
+}
+
+export struct ScreenItem {
+    id: string,
+    title: string,
+    group: string,
+    // "notStarted" | "stub" | "working" | "verified" | "" (no feature)
+    status: string,
+}
+
+export struct FeatureRow {
+    // A group heading row ("Milestone 2: Identity") has `header` set and nothing else.
+    header: string,
+    name: string,
+    id: string,
+    description: string,
+    phase: string,
+    status: string,
+}
+
+export struct StatusCount {
+    status: string,
+    label: string,
+    count: int,
+}
+
+export struct ListItem {
+    id: string,
+    title: string,
+    detail: string,
+    badge: string,
+}
+
+export struct TrustCheckRow {
+    name: string,
+    claim: string,
+    result: string,
+}
+
+export global AppState {
+    in-out property <string> screen: "onboarding";
+    in property <[ScreenItem]> screens;
+    in property <string> app-version;
+    in property <string> core-version;
+
+    // Project status
+    in property <[FeatureRow]> features;
+    in property <[StatusCount]> status-counts;
+    in property <int> feature-total;
+    in property <[TrustCheckRow]> trust-checks;
+    in property <Gap> trust-gap;
+
+    // Welcome
+    in property <string> identity-text;
+    in property <Gap> identity-gap;
+    in property <[string]> recovery-phrase;
+
+    // Conversations (DMs and groups share one list from `conversations`)
+    in property <[ListItem]> direct-conversations;
+    in property <[ListItem]> group-conversations;
+    in property <Gap> conversations-gap;
+    in-out property <string> selected-conversation;
+    in-out property <string> selected-conversation-title;
+    in property <[ListItem]> messages;
+    in property <Gap> messages-gap;
+
+    // Communities and channels
+    in property <[ListItem]> communities;
+    in property <Gap> communities-gap;
+    in-out property <string> selected-community;
+    in property <[ListItem]> channels;
+    in property <Gap> channels-gap;
+    in-out property <string> selected-channel;
+    in property <[ListItem]> channel-messages;
+    in property <Gap> channel-messages-gap;
+
+    // Calls
+    in property <string> call-id;
+    in property <string> call-status: "Not in a call.";
+    in property <bool> muted;
+
+    // Files and streaming
+    in property <[ListItem]> transfers;
+    in property <Gap> transfers-gap;
+    in property <[ListItem]> streams;
+    in property <Gap> streams-gap;
+    in property <string> live-stream-id;
+
+    // Contacts and devices
+    in property <[ListItem]> contacts;
+    in property <Gap> contacts-gap;
+    in property <[ListItem]> devices;
+    in property <Gap> devices-gap;
+    in property <string> profile-text;
+    in property <string> safety-number;
+    in property <Gap> profile-gap;
+    in property <string> link-code;
+
+    // Settings
+    in property <string> server-url;
+    in property <bool> link-previews;
+    in property <bool> always-relay;
+    in property <Gap> settings-gap;
+}
+
+export global Alert {
+    in property <bool> open;
+    in property <bool> not-implemented;
+    in property <string> eyebrow;
+    in property <string> title;
+    in property <string> body;
+    in property <string> operation;
+    callback dismiss();
+}
+
+export global Backend {
+    // Navigation: Rust loads the screen's data.
+    callback open-screen(string);
+
+    // Welcome
+    callback create-identity();
+    callback restore-identity(string);
+    callback unlock();
+
+    // Conversations
+    callback select-conversation(string, string);
+    callback start-dm(string);
+    callback send-text(string, string);
+    callback attach-file(string);
+    callback start-call(string, bool);
+    callback set-disappearing(string);
+    callback create-group(string, string);
+
+    // Communities and channels
+    callback create-community(string);
+    callback join-community(string);
+    callback select-community(string);
+    callback select-channel(string);
+    callback create-channel(string, string, string, bool);
+    callback send-channel-text(string, string);
+
+    // Calls
+    callback join-voice-channel(string);
+    callback set-muted(string, bool);
+    callback leave-call(string);
+
+    // Files
+    callback send-file(string, string);
+    callback pause-transfer(string);
+    callback resume-transfer(string);
+
+    // Streaming
+    callback start-stream(string, string, string);
+    callback stop-stream(string);
+    callback refresh-streams(string);
+    callback watch-stream(string, string);
+
+    // Contacts and devices
+    callback lookup-username(string);
+    callback mark-verified(string);
+    callback start-device-link();
+    callback complete-device-link(string);
+    callback revoke-device(string);
+
+    // Settings
+    callback save-settings(bool, bool);
+    callback set-server-url(string);
+    callback set-username(string);
+    callback export-backup(string);
+    callback import-backup(string);
+    callback lock();
+}

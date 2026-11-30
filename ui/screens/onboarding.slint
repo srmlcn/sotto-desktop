@@ -1,0 +1,58 @@
+import { Button, TextEdit } from "std-widgets.slint";
+import { AppState, Backend } from "../state.slint";
+import { Card, GapBanner, Muted, ScreenHeader, FieldLabel } from "../common.slint";
+
+export component OnboardingScreen inherits VerticalLayout {
+    spacing: 14px;
+    ScreenHeader {
+        title: "Welcome to Sotto";
+        subtitle: "No phone number, no email. Your account is a key that only your devices hold.";
+        Button { text: "Unlock"; clicked => { Backend.unlock(); } }
+    }
+    Card {
+        title: "This device";
+        GapBanner { gap: AppState.identity-gap; }
+        Muted { text: AppState.identity-text; }
+    }
+    HorizontalLayout {
+        spacing: 14px;
+        alignment: stretch;
+        Card {
+            title: "Create a new identity";
+            horizontal-stretch: 1;
+            Muted { text: "Generates a 24-word recovery phrase and a hardware-backed key for this device. You'll see the phrase once, then confirm it."; }
+            HorizontalLayout {
+                alignment: start;
+                vertical-stretch: 0;
+                Button { text: "Create identity"; primary: true; clicked => { Backend.create-identity(); } }
+            }
+            if AppState.recovery-phrase.length > 0: Text {
+                text: "Write these down. They are the only way to restore your identity.";
+                wrap: word-wrap;
+            }
+            for word[i] in AppState.recovery-phrase: Text {
+                text: (i + 1) + ". " + word;
+                font-family: "monospace";
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+        Card {
+            title: "Restore from recovery phrase";
+            horizontal-stretch: 1;
+            Muted { text: "Rebuilds your identity and certifies this device. Message history comes back only from a backup or another linked device."; }
+            FieldLabel { text: "Recovery phrase"; }
+            phrase := TextEdit {
+                placeholder-text: "Enter all 24 words, separated by spaces";
+                min-height: 80px;
+                max-height: 120px;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: start;
+                vertical-stretch: 0;
+                Button { text: "Restore"; primary: true; clicked => { Backend.restore-identity(phrase.text); } }
+            }
+        }
+    }
+    Rectangle { vertical-stretch: 1; }
+}

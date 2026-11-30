@@ -1,0 +1,119 @@
+import { Button, CheckBox, ComboBox, LineEdit } from "std-widgets.slint";
+import { AppState, Backend } from "../state.slint";
+import { Card, Empty, GapBanner, ItemList, ScreenHeader, FieldLabel, Theme } from "../common.slint";
+
+export component CommunitiesScreen inherits VerticalLayout {
+    spacing: 14px;
+    ScreenHeader {
+        title: "Communities";
+        subtitle: "Names, channels, roles and avatars are encrypted. Role changes are signed and checked by every client, so the server can't forge them.";
+    }
+    HorizontalLayout {
+        spacing: 14px;
+        Card {
+            title: "Your communities";
+            horizontal-stretch: 1;
+            GapBanner { gap: AppState.communities-gap; }
+            ItemList {
+                items: AppState.communities;
+                empty: "You're not in any communities yet.";
+                clicked(c) => { Backend.select-community(c.id); AppState.screen = "channels"; Backend.open-screen("channels"); }
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+        VerticalLayout {
+            spacing: 14px;
+            horizontal-stretch: 1;
+            Card {
+                title: "Create a community";
+                FieldLabel { text: "Name"; }
+                name := LineEdit { placeholder-text: "Community name"; }
+                HorizontalLayout {
+                    alignment: start;
+                    vertical-stretch: 0;
+                    Button { text: "Create"; primary: true; clicked => { Backend.create-community(name.text); } }
+                }
+            }
+            Card {
+                title: "Join with an invite";
+                FieldLabel { text: "Invite"; }
+                invite := LineEdit { placeholder-text: "Invite link"; }
+                HorizontalLayout {
+                    alignment: start;
+                    vertical-stretch: 0;
+                    Button { text: "Join"; primary: true; clicked => { Backend.join-community(invite.text); } }
+                }
+            }
+        }
+    }
+    Rectangle { vertical-stretch: 1; }
+}
+
+export component ChannelsScreen inherits VerticalLayout {
+    spacing: 14px;
+    ScreenHeader {
+        title: "Channels";
+        subtitle: "Public channels share the community's MLS group; private channels are their own groups. History is stored as ciphertext and scrolls back.";
+    }
+    HorizontalLayout {
+        spacing: 14px;
+        vertical-stretch: 1;
+        VerticalLayout {
+            width: 300px;
+            spacing: 10px;
+            GapBanner { gap: AppState.channels-gap; }
+            ItemList {
+                items: AppState.channels;
+                empty: AppState.selected-community == "" ? "No community selected. Pick one on the Communities screen." : "No channels.";
+                selected: AppState.selected-channel;
+                clicked(c) => { Backend.select-channel(c.id); }
+            }
+            Card {
+                title: "New channel";
+                FieldLabel { text: "Name"; }
+                ch-name := LineEdit { placeholder-text: "channel-name"; }
+                FieldLabel { text: "Type"; }
+                kind := ComboBox { model: ["Text", "Voice"]; }
+                private := CheckBox { text: "Private (separate MLS group)"; }
+                HorizontalLayout {
+                    alignment: start;
+                    vertical-stretch: 0;
+                    Button {
+                        text: "Create channel";
+                        primary: true;
+                        clicked => { Backend.create-channel(AppState.selected-community, ch-name.text, kind.current-value, private.checked); }
+                    }
+                }
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+        Rectangle {
+            background: Theme.card;
+            border-color: Theme.line;
+            border-width: 1px;
+            border-radius: 10px;
+            horizontal-stretch: 1;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 10px;
+                VerticalLayout {
+                    vertical-stretch: 1;
+                    alignment: start;
+                    spacing: 6px;
+                    if AppState.selected-channel == "": Empty { text: "Pick a channel."; }
+                    GapBanner { gap: AppState.channel-messages-gap; }
+                    for m in AppState.channel-messages: Text { text: m.title; wrap: word-wrap; }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    composer := LineEdit {
+                        placeholder-text: "Message #channel";
+                        horizontal-stretch: 1;
+                        accepted => { Backend.send-channel-text(AppState.selected-channel, self.text); }
+                    }
+                    Button { text: "Send"; primary: true; clicked => { Backend.send-channel-text(AppState.selected-channel, composer.text); } }
+                }
+            }
+        }
+    }
+}

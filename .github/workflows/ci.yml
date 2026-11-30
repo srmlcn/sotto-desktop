@@ -12,31 +12,15 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  frontend:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-
-  rust:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install Tauri system dependencies
+      - name: Install Slint system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      # tauri::generate_context! embeds the built frontend, so build it first.
-      - run: npm ci && npm run build
+          sudo apt-get install -y libfontconfig-dev libxkbcommon-dev
       # rust-toolchain.toml pins the toolchain; rustup installs it on first use.
-      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
-      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked

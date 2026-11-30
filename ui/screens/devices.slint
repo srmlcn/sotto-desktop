@@ -1,0 +1,57 @@
+import { Button, LineEdit } from "std-widgets.slint";
+import { AppState, Backend } from "../state.slint";
+import { Card, GapBanner, ItemList, Muted, ScreenHeader, FieldLabel } from "../common.slint";
+
+export component DevicesScreen inherits VerticalLayout {
+    spacing: 14px;
+    ScreenHeader {
+        title: "Devices";
+        subtitle: "Each device is its own member in every conversation, and your contacts see when you add one.";
+    }
+    Card {
+        title: "Your identity";
+        GapBanner { gap: AppState.profile-gap; }
+        Muted { text: AppState.profile-text; }
+        if AppState.safety-number != "": Text { text: "Safety number: " + AppState.safety-number; font-family: "monospace"; }
+    }
+    HorizontalLayout {
+        spacing: 14px;
+        Card {
+            title: "Linked devices";
+            horizontal-stretch: 1;
+            GapBanner { gap: AppState.devices-gap; }
+            ItemList {
+                items: AppState.devices;
+                empty: "No linked devices.";
+                // Other devices show a "Revoke" badge; clicking one revokes it.
+                clicked(d) => { if d.badge == "Revoke" { Backend.revoke-device(d.id); } }
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+        VerticalLayout {
+            spacing: 14px;
+            horizontal-stretch: 1;
+            Card {
+                title: "Link a new device";
+                Muted { text: "Show a code here and enter it on the new device."; }
+                HorizontalLayout {
+                    alignment: start;
+                    vertical-stretch: 0;
+                    Button { text: "Show link code"; primary: true; clicked => { Backend.start-device-link(); } }
+                }
+                if AppState.link-code != "": Text { text: AppState.link-code; font-size: 18px; font-family: "monospace"; }
+            }
+            Card {
+                title: "Join an existing identity";
+                FieldLabel { text: "Link code"; }
+                code := LineEdit { placeholder-text: "Code from your other device"; }
+                HorizontalLayout {
+                    alignment: start;
+                    vertical-stretch: 0;
+                    Button { text: "Link this device"; primary: true; clicked => { Backend.complete-device-link(code.text); } }
+                }
+            }
+        }
+    }
+    Rectangle { vertical-stretch: 1; }
+}

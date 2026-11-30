@@ -1,0 +1,37 @@
+import { Button, LineEdit } from "std-widgets.slint";
+import { AppState, Backend } from "../state.slint";
+import { Card, GapBanner, ItemList, ScreenHeader } from "../common.slint";
+
+export component ContactsScreen inherits VerticalLayout {
+    spacing: 14px;
+    ScreenHeader {
+        title: "Contacts";
+        subtitle: "Every key comes with a proof from the public transparency log, so we can't hand you a fake key for someone.";
+    }
+    HorizontalLayout {
+        spacing: 14px;
+        Card {
+            title: "Contacts";
+            horizontal-stretch: 1;
+            GapBanner { gap: AppState.contacts-gap; }
+            ItemList {
+                items: AppState.contacts;
+                empty: "No contacts yet.";
+                // Clicking an unverified contact marks it verified after an in-person check.
+                clicked(c) => { Backend.mark-verified(c.id); }
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+        Card {
+            title: "Find someone";
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 8px;
+                username := LineEdit { placeholder-text: "Username"; accepted => { Backend.lookup-username(self.text); } }
+                Button { text: "Look up"; primary: true; clicked => { Backend.lookup-username(username.text); } }
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+    }
+    Rectangle { vertical-stretch: 1; }
+}
