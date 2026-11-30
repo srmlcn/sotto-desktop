@@ -96,14 +96,22 @@ export global AppState {
     in property <[ListItem]> contacts;
     in property <Gap> contacts-gap;
 
-    // Onboarding
-    in property <string> identity-text;
+    // Onboarding: "welcome", "create", "phrase", "quiz", "restore" or "unlock".
+    in-out property <string> onboarding-step: "welcome";
+    // A slow identity call (key derivation) is running; buttons ignore clicks.
+    in property <bool> onboarding-busy;
+    // This device has a saved identity (so onboarding is about unlocking it).
+    in property <bool> has-identity;
     in property <Gap> identity-gap;
-    // The new recovery phrase, numbered and spaced for writing down. Empty until created.
-    in property <string> recovery-phrase;
+    // The new recovery phrase, each word numbered ("1. word"). Empty once confirmed.
+    in property <[string]> recovery-words;
+    // 1-based positions the confirmation quiz asks for.
+    in property <[int]> quiz-positions;
 
     // Settings overlay
-    in property <string> profile-name: "No identity";
+    in property <string> profile-name: "Guest";
+    // The account's public key (its ID), shown in settings.
+    in property <string> account-id;
     in property <string> profile-initial: "?";
     in property <string> safety-number;
     in property <Gap> profile-gap;
@@ -128,10 +136,12 @@ export global Alert {
 }
 
 export global Backend {
-    // Onboarding
-    callback create-identity();
-    callback restore-identity(string);
-    callback unlock();
+    // Onboarding. Passphrases are passed twice where the user types them twice.
+    callback create-identity(string, string);
+    callback confirm-phrase(string, string, string);
+    callback restore-identity(string, string, string);
+    callback unlock(string);
+    callback remove-identity();
     callback skip-onboarding();
 
     // Navigation (Rust loads what each view needs)

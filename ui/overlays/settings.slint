@@ -27,6 +27,7 @@ component Heading inherits Text {
 }
 
 component Account inherits VerticalLayout {
+    property <bool> confirm-remove;
     spacing: 14px;
     Heading { text: "My account"; }
     GapBanner { gap: AppState.profile-gap; }
@@ -41,6 +42,12 @@ component Account inherits VerticalLayout {
             }
         }
     }
+    if AppState.account-id != "": VerticalLayout {
+        spacing: 4px;
+        FieldLabel { text: "ACCOUNT ID"; }
+        Muted { text: "Your public key. It's what your account is; there's nothing else behind it."; font-size: 12px; }
+        Text { text: AppState.account-id; font-family: "monospace"; color: Theme.text; wrap: word-wrap; font-size: 12px; }
+    }
     FieldLabel { text: "USERNAME (OPTIONAL)"; }
     Muted { text: "Lets people find you. It's published to the public key log so nobody can swap your key."; font-size: 12px; }
     HorizontalLayout {
@@ -51,13 +58,40 @@ component Account inherits VerticalLayout {
     FieldLabel { text: "SAFETY NUMBER"; }
     Muted { text: AppState.safety-number != "" ? AppState.safety-number : "Appears once you have an identity. Compare it in person to verify each other."; font-family: AppState.safety-number != "" ? "monospace" : ""; }
     Divider { }
-    HorizontalLayout { alignment: start; Btn { text: "Lock Sotto"; kind: "danger"; clicked => { Backend.lock(); } } }
+    if !AppState.has-identity: HorizontalLayout {
+        alignment: start;
+        Btn {
+            text: "Create or restore an account";
+            kind: "primary";
+            clicked => {
+                AppState.overlay = "";
+                AppState.onboarding-step = "welcome";
+                AppState.view = "onboarding";
+            }
+        }
+    }
+    if AppState.has-identity: HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        Btn { text: "Lock Sotto"; clicked => { Backend.lock(); } }
+        if !confirm-remove: Btn { text: "Remove from this device"; kind: "danger"; clicked => { confirm-remove = true; } }
+    }
+    if confirm-remove: Card {
+        title: "Remove your account from this computer?";
+        Muted { text: "You can bring it back here or anywhere with your 24-word recovery phrase. Without the phrase, it's gone for good."; }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+            Btn { text: "Cancel"; kind: "ghost"; clicked => { confirm-remove = false; } }
+            Btn { text: "Remove"; kind: "danger"; clicked => { Backend.remove-identity(); } }
+        }
+    }
 }
 
 component Devices inherits VerticalLayout {
     spacing: 14px;
     Heading { text: "Devices"; }
-    Muted { text: "Each device has its own hardware-backed key. Everyone you talk to sees when one is added."; }
+    Muted { text: "Each device has its own key, certified by your recovery phrase. Everyone you talk to will see when one is added."; }
     GapBanner { gap: AppState.devices-gap; }
     ItemList { items: AppState.devices; empty: "No devices yet."; clicked(d) => { if d.badge == "Revoke" { Backend.revoke-device(d.id); } } }
     Divider { }
@@ -127,7 +161,7 @@ component About inherits VerticalLayout {
     spacing: 14px;
     Heading { text: "About"; }
     Muted { text: "Sotto " + AppState.app-version + " · sotto-core " + AppState.core-version; }
-    Muted { text: "Milestone 1 preview. See the Sotto community in the left rail for what's built and what's next."; }
+    Muted { text: "Preview build. See the Sotto community in the left rail for what's built and what's next."; }
     HorizontalLayout { alignment: start; AboutSlint { } }
 }
 

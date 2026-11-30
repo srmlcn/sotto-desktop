@@ -5,7 +5,31 @@ The Sotto desktop app: a native [Slint](https://slint.dev) UI over
 webview and no JavaScript toolchain. Sotto is end-to-end encrypted chat whose promise is
 "we run the servers and we provably can't read anything."
 
-## Status: milestone 1 (desktop shell + stubbed core)
+## Status: milestone 2 (identity)
+
+Accounts are real. There is no sign-up form, phone number or email: your account is a
+key pair made on your computer.
+
+- **Create**: pick a passphrase for this device, write down the 24-word recovery phrase,
+  then type back three of its words. Nothing is saved until those match.
+- **Unlock**: the app opens locked and asks for the passphrase. Settings → My account has
+  Lock and "Remove from this device".
+- **Restore**: enter the 24 words on any computer to get the same account (same account
+  ID and safety number) back, with a new key for that device. "Forgot your passphrase?"
+  on the unlock screen removes the local copy and goes straight to restore.
+- **Look around first** opens the app without an account. Settings → My account has a
+  button to create or restore one later.
+
+Keys are sealed with your passphrase (Argon2id) for now. Touch ID and Windows Hello
+unlock are next. Data lives in `~/Library/Application Support/Sotto` (macOS),
+`%APPDATA%\Sotto` (Windows) or `$XDG_DATA_HOME/sotto` (Linux). Set `SOTTO_DATA_DIR`
+to run a second instance with its own account.
+
+![Writing down the recovery phrase](docs/onboarding-phrase.png)
+![The confirmation quiz](docs/onboarding-quiz.png)
+![Unlocking](docs/onboarding-unlock.png)
+
+## Milestone 1: desktop shell
 
 The app has the layout people expect from a community chat app: a rail of communities
 on the left, a list of channels or direct messages beside it, the open conversation in
