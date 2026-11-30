@@ -477,7 +477,7 @@ dependencies = [
  "regex",
  "rustc-hash 2.1.3",
  "shlex",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -4131,7 +4131,7 @@ dependencies = [
 [[package]]
 name = "sotto-core"
 version = "0.1.0"
-source = "git+https://github.com/srmlcn/sotto-core?rev=6f5b02610da9ca57fa76fe870044d07463373d45#6f5b02610da9ca57fa76fe870044d07463373d45"
+source = "git+https://github.com/srmlcn/sotto-core?rev=3fb1e31e69019192944a90fb7cefe43423138771#3fb1e31e69019192944a90fb7cefe43423138771"
 dependencies = [
  "serde",
  "thiserror 2.0.21",

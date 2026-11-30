@@ -14,10 +14,11 @@
 mod convert;
 mod showcase;
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use sotto_core::types::*;
@@ -33,6 +34,8 @@ struct Bridge {
     core: Arc<Core>,
     rt: tokio::runtime::Handle,
     ui: slint::Weak<AppWindow>,
+    /// Each DM's or group's text and voice channel, by conversation id.
+    conversations: Arc<Mutex<HashMap<String, (ChannelId, ChannelId)>>>,
 }
 
 impl Bridge {
@@ -105,9 +108,13 @@ impl Bridge {
 
     fn open_home(&self) {
         self.state(|st| st.set_mode("home".into()));
+        let b = self.clone();
         self.load(
             |c| async move { c.conversations().await },
-            |ui, list| {
+            move |ui, list| {
+                for conv in &list {
+                    b.remember(conv);
+                }
                 ui.global::<AppState>()
                     .set_conversations(model(list.iter().map(conversation_item)))
             },
@@ -215,15 +222,7 @@ impl Bridge {
             st.set_streams(model(std::iter::empty()));
         });
         if kind == "voice" {
-            let community = self.state(|st| st.get_selected_community().to_string());
-            self.load(
-                move |c| async move { c.live_streams(CommunityId::new(community)).await },
-                |ui, list| {
-                    ui.global::<AppState>()
-                        .set_streams(model(list.iter().map(stream_item)))
-                },
-                |st, g| st.set_streams_gap(g),
-            );
+            self.load_streams(ChannelId::new(id.clone()));
         }
         if let Some(ch) = show {
             let posts = showcase::messages(ch, &self.core.features());
@@ -258,8 +257,37 @@ impl Bridge {
         }
     }
 
+    /// Streams that are live in a voice channel, or in a DM's or group's call.
+    fn load_streams(&self, channel: ChannelId) {
+        self.load(
+            move |c| async move { c.live_streams(channel).await },
+            |ui, list| {
+                ui.global::<AppState>()
+                    .set_streams(model(list.iter().map(stream_item)))
+            },
+            |st, g| st.set_streams_gap(g),
+        );
+    }
+
+    fn remember(&self, conv: &ConversationSummary) {
+        self.conversations.lock().expect("lock").insert(
+            conv.id.0.clone(),
+            (conv.text_channel.clone(), conv.voice_channel.clone()),
+        );
+    }
+
     fn select_conversation(&self, id: String, title: String) {
+        let (text, voice) = self
+            .conversations
+            .lock()
+            .expect("lock")
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| (ChannelId::new(""), ChannelId::new("")));
         self.state(|st| {
+            st.set_conversation_text_channel(text.0.into());
+            st.set_conversation_voice_channel(voice.0.into());
+            st.set_streams(model(std::iter::empty()));
             st.set_home_tab("dm".into());
             st.set_selected_conversation(id.clone().into());
             st.set_selected_conversation_title(title.into());
@@ -306,14 +334,25 @@ impl Bridge {
         }
     }
 
-    /// Where a message, file or stream goes: the open DM, or the open channel.
-    fn target(&self) -> Target {
+    /// Where files go: the open text channel, or the open DM's text channel.
+    fn text_channel(&self) -> ChannelId {
         self.state(|st| {
-            if st.get_mode() == "home" {
-                Target::Dm(ConversationId::new(st.get_selected_conversation()))
+            ChannelId::new(if st.get_mode() == "home" {
+                st.get_conversation_text_channel()
             } else {
-                Target::Channel(ChannelId::new(st.get_selected_channel()))
-            }
+                st.get_selected_channel()
+            })
+        })
+    }
+
+    /// Where streams go: the open voice channel, or the open DM's voice channel.
+    fn voice_channel(&self) -> ChannelId {
+        self.state(|st| {
+            ChannelId::new(if st.get_mode() == "home" {
+                st.get_conversation_voice_channel()
+            } else {
+                st.get_selected_channel()
+            })
         })
     }
 
@@ -371,11 +410,6 @@ fn show_alert(ui: &AppWindow, err: &CoreError) {
         }
     }
     alert.set_open(true);
-}
-
-enum Target {
-    Dm(ConversationId),
-    Channel(ChannelId),
 }
 
 fn close_overlay(ui: &AppWindow) {
@@ -440,15 +474,25 @@ fn wire(ui: &AppWindow, b: &Bridge) {
         .select_channel(id, name, kind));
 
     // Chat
-    on!(on_send_message, |b, text| match b.target() {
-        Target::Dm(conv) => b.act(
-            move |c| async move { c.send_text(conv, text).await },
-            |_, _| {},
-        ),
-        Target::Channel(ch) => b.act(
-            move |c| async move { c.send_channel_text(ch, text).await },
-            |_, _| {},
-        ),
+    on!(on_send_message, |b, text| {
+        let (dm, conv) = b.state(|st| {
+            (
+                st.get_mode() == "home",
+                st.get_selected_conversation().to_string(),
+            )
+        });
+        if dm {
+            b.act(
+                move |c| async move { c.send_text(ConversationId::new(conv), text).await },
+                |_, _| {},
+            );
+        } else {
+            let ch = b.text_channel();
+            b.act(
+                move |c| async move { c.send_channel_text(ch, text).await },
+                |_, _| {},
+            );
+        }
     });
     on!(on_try_locked, |b| {
         let id = b.state(|st| st.get_selected_channel().to_string());
@@ -470,7 +514,7 @@ fn wire(ui: &AppWindow, b: &Bridge) {
             ),
             showcase::Demo::SendFile => b.act(
                 |c| async move {
-                    c.send_file(ConversationId::new("preview"), PathBuf::from("preview.txt"))
+                    c.send_file(ChannelId::new("preview"), PathBuf::from("preview.txt"))
                         .await
                 },
                 |_, _| {},
@@ -489,13 +533,10 @@ fn wire(ui: &AppWindow, b: &Bridge) {
         }
     });
     on!(on_attach_file, |b, path| {
-        // Channels share files through the same encrypted transfer as DMs.
-        let conv = match b.target() {
-            Target::Dm(c) => c,
-            Target::Channel(ch) => ConversationId::new(ch.0),
-        };
+        // Any text channel takes files, including a DM's or group's.
+        let channel = b.text_channel();
         b.act(
-            move |c| async move { c.send_file(conv, PathBuf::from(path)).await },
+            move |c| async move { c.send_file(channel, PathBuf::from(path)).await },
             |ui, _| close_overlay(ui),
         );
     });
@@ -510,7 +551,10 @@ fn wire(ui: &AppWindow, b: &Bridge) {
                 let contact = c.lookup_username(username).await?;
                 c.start_dm(contact.account).await
             },
-            move |_, conv| b2.select_conversation(conv.id.0, conv.title),
+            move |_, conv| {
+                b2.remember(&conv);
+                b2.select_conversation(conv.id.0, conv.title);
+            },
         );
     });
     on!(on_create_group, |b, name, members| b.act(
@@ -529,9 +573,14 @@ fn wire(ui: &AppWindow, b: &Bridge) {
     // Voice: a DM call from the chat header, or the open voice channel.
     on_raw!(on_start_call, |b, video| {
         let conv = b.state(|st| ConversationId::new(st.get_selected_conversation()));
+        let b2 = b.clone();
         b.act(
             move |c| async move { c.start_call(conv, video).await },
-            set_call,
+            move |ui, call| {
+                set_call(ui, call);
+                // The call happens in the DM's voice channel, so its streams show here.
+                b2.load_streams(b2.voice_channel());
+            },
         );
     });
     on!(on_join_voice, |b| {
@@ -566,11 +615,8 @@ fn wire(ui: &AppWindow, b: &Bridge) {
         );
     });
     on!(on_start_stream, |b, source, layer| {
-        // A DM call streams into its conversation; otherwise the open voice channel.
-        let channel = match b.target() {
-            Target::Dm(c) => ChannelId::new(c.0),
-            Target::Channel(ch) => ch,
-        };
+        // Any voice channel takes streams, including a DM's or group's call.
+        let channel = b.voice_channel();
         b.act(
             move |c| async move {
                 c.start_stream(channel, stream_source(&source), layer_id(&layer))
@@ -761,6 +807,7 @@ fn main() -> Result<(), slint::PlatformError> {
         })),
         rt: runtime.handle().clone(),
         ui: ui.as_weak(),
+        conversations: Arc::default(),
     };
 
     let st = ui.global::<AppState>();

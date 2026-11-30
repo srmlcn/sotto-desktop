@@ -73,6 +73,10 @@ export global AppState {
     in property <Gap> conversations-gap;
     in-out property <string> selected-conversation;
     in-out property <string> selected-conversation-title;
+    // A DM or group is a private text channel plus a private voice channel; the UI
+    // shows both as one conversation. Files go to the first, calls and streams the second.
+    in property <string> conversation-text-channel;
+    in property <string> conversation-voice-channel;
 
     // The open chat (a DM or a text channel).
     in property <[ChatMessage]> messages;

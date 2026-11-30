@@ -25,17 +25,32 @@ component MessageRow inherits HorizontalLayout {
     }
 }
 
-// Strip at the top of a DM while its call is running.
+// Call area at the top of a DM while its call is running. A DM's call happens in its
+// private voice channel, so streams work here just as in a community voice channel.
 component CallStrip inherits Rectangle {
     background: Theme.rail;
-    HorizontalLayout {
+    VerticalLayout {
         padding: 12px;
         spacing: 8px;
-        alignment: center;
-        Muted { text: AppState.call-status; vertical-alignment: center; wrap: no-wrap; }
-        IconBtn { glyph: AppState.muted ? "🔇" : "🎙"; active: AppState.muted; clicked => { Backend.set-muted(!AppState.muted); } }
-        IconBtn { glyph: "⧉"; clicked => { AppState.overlay = "go-live"; } }
-        IconBtn { glyph: "✕"; danger: true; clicked => { Backend.leave-call(); } }
+        Muted { text: AppState.call-status; horizontal-alignment: center; wrap: no-wrap; }
+        if AppState.streams-gap.shown: HorizontalLayout {
+            alignment: center;
+            GapBanner { gap: AppState.streams-gap; max-width: 520px; horizontal-stretch: 1; }
+        }
+        for s in AppState.streams: HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            VerticalLayout { alignment: center; Pill { status: "fail"; text: "LIVE"; } }
+            Text { text: s.title; color: Theme.text; vertical-alignment: center; }
+            Btn { text: "Watch"; kind: "primary"; clicked => { Backend.watch-stream(s.id, "Auto"); } }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: center;
+            IconBtn { glyph: AppState.muted ? "🔇" : "🎙"; active: AppState.muted; clicked => { Backend.set-muted(!AppState.muted); } }
+            IconBtn { glyph: "⧉"; clicked => { AppState.overlay = "go-live"; } }
+            IconBtn { glyph: "✕"; danger: true; clicked => { Backend.leave-call(); } }
+        }
     }
 }
 
