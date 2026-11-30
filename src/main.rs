@@ -1032,5 +1032,7 @@ fn main() -> Result<(), slint::PlatformError> {
         },
     }
 
-    ui.run()
+    let result = ui.run();
+    clipboard::clear_now();
+    result
 }
