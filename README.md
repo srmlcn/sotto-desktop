@@ -7,39 +7,56 @@ webview and no JavaScript toolchain. Sotto is end-to-end encrypted chat whose pr
 
 ## Status: milestone 1 (desktop shell + stubbed core)
 
-Every planned screen exists and calls the real `sotto-core` API: Welcome (create or
-restore an identity), Direct messages, Groups, Communities, Channels, Voice and video,
-Files, Go live, Contacts, Devices, Settings and Project status.
+The app has the layout people expect from a community chat app: a rail of communities
+on the left, a list of channels or direct messages beside it, the open conversation in
+the middle, and your account at the bottom. Communities hold text channels and voice
+channels. Files are shared from the chat composer, and screen sharing happens inside a
+voice channel or a DM call. Settings open as an overlay.
 
-Almost everything in the core is still a stub. When a screen loads data from an unbuilt
+Almost everything in the core is still a stub. When a view loads data from an unbuilt
 feature it shows an inline notice. When you press a button, an alert names the feature,
-the call that was made and the milestone that delivers it. The dot next to each screen
-in the sidebar is its status, and **Project status** lists every feature as Not started,
-Stub, Working or Verified, read from the core itself.
+the call that was made and the milestone that delivers it.
 
-![Project status](docs/project-status.png)
-![A NotImplemented alert](docs/not-implemented-alert.png)
+### The built-in Sotto community
+
+The first community in the rail is Sotto's own. It runs locally, needs no account, and
+everything in it is generated from the core's feature registry, so it always matches
+what the app can actually do.
+
+- **#welcome**, **#whats-new**, **#roadmap** and **#verify-us** are read-only
+  announcement channels: what Sotto promises, what shipped, what's next, and how each
+  trust claim will be checkable.
+- **#direct-messages**, **#groups**, **#file-sharing** and the **lounge** and **stage**
+  voice channels are locked previews of features that aren't live yet. Each one pitches
+  the feature, and "Try it anyway" makes the real call so you see where it stands. A
+  channel unlocks on its own once its feature is marked Working in `sotto-core`.
+
+![The Sotto community](docs/sotto-community.png)
+![A locked channel after "Try it anyway"](docs/locked-channel-alert.png)
 
 As milestones land, stubs in `sotto-core` are replaced behind the same signatures and
-these screens start showing real data.
+these views start showing real data.
 
 ## How it fits together
 
 ```
 ui/
-  app.slint          # window, sidebar, alert dialog, screen switch
+  app.slint          # window: onboarding or the shell, overlays, alert dialog
   state.slint        # AppState (data Rust fills in), Backend (callbacks the UI fires)
-  common.slint       # cards, pills, notices, lists, theme colors
-  screens/           # one file per screen
+  common.slint       # theme colors, buttons, pills, avatars, notices, lists
+  onboarding.slint   # full-window welcome: create, restore or unlock
+  shell/             # rail, sidebar, chat, voice channel and friends views
+  overlays/          # settings and the small dialogs (new community, attach, go live...)
 src/
   main.rs            # owns the Core, runs calls on Tokio, writes results back to AppState
+  showcase.rs        # the built-in Sotto community's channels and posts (unit-tested)
   convert.rs         # sotto-core types -> UI structs (unit-tested)
 ```
 
 The UI never calls the core directly. A button fires a `Backend` callback. `main.rs`
 runs the matching `sotto-core` call off the UI thread and writes the result into
 `AppState`. If the call fails, `main.rs` shows the error in the alert, or as an inline
-notice when the call was loading a screen.
+notice when the call was loading a view.
 
 `sotto-core` is a git dependency pinned to a commit in `Cargo.toml`. Bump the `rev`
 when the core changes.

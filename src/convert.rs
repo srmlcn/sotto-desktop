@@ -3,11 +3,12 @@
 
 use slint::SharedString;
 use sotto_core::types::*;
-use sotto_core::{CoreError, FeatureInfo, FeatureStatus, Phase};
+use sotto_core::CoreError;
 
-use crate::{FeatureRow, Gap, ListItem, StatusCount, TrustCheckRow};
+use crate::{ChatMessage, Gap, ListItem};
 
-const MILESTONES: [&str; 10] = [
+/// Roadmap milestone names, 1-based by position.
+pub const MILESTONES: [&str; 10] = [
     "Desktop shell + stubbed core",
     "Identity",
     "Local DMs",
@@ -19,23 +20,6 @@ const MILESTONES: [&str; 10] = [
     "Streaming",
     "Reproducible builds, mobile, audit",
 ];
-
-/// Display order for status counts, most finished first.
-const STATUS_ORDER: [FeatureStatus; 4] = [
-    FeatureStatus::Verified,
-    FeatureStatus::Working,
-    FeatureStatus::Stub,
-    FeatureStatus::NotStarted,
-];
-
-pub fn status_key(s: FeatureStatus) -> &'static str {
-    match s {
-        FeatureStatus::NotStarted => "notStarted",
-        FeatureStatus::Stub => "stub",
-        FeatureStatus::Working => "working",
-        FeatureStatus::Verified => "verified",
-    }
-}
 
 pub fn milestone_text(m: Option<u8>) -> String {
     m.map_or_else(
@@ -79,60 +63,6 @@ pub fn words(s: &str) -> Vec<String> {
     s.split_whitespace().map(str::to_owned).collect()
 }
 
-/// Rows for the Project status table, with a heading row before each milestone.
-pub fn feature_rows(features: &[FeatureInfo]) -> Vec<FeatureRow> {
-    let mut sorted: Vec<&FeatureInfo> = features.iter().collect();
-    // Stable sort keeps registry order within a milestone; unscheduled goes last.
-    sorted.sort_by_key(|f| f.milestone.unwrap_or(u8::MAX));
-    let mut rows = Vec::new();
-    let mut last: Option<Option<u8>> = None;
-    for f in sorted {
-        if last != Some(f.milestone) {
-            let header = match f.milestone {
-                Some(m) => format!(
-                    "MILESTONE {m}: {}",
-                    MILESTONES
-                        .get(usize::from(m).wrapping_sub(1))
-                        .copied()
-                        .unwrap_or("")
-                        .to_uppercase()
-                ),
-                None => "NOT YET ON THE ROADMAP".to_owned(),
-            };
-            rows.push(FeatureRow {
-                header: header.into(),
-                ..Default::default()
-            });
-            last = Some(f.milestone);
-        }
-        rows.push(FeatureRow {
-            header: SharedString::new(),
-            name: f.name.into(),
-            id: f.id.id().into(),
-            description: f.description.into(),
-            phase: match f.phase {
-                Phase::Mvp => "MVP",
-                Phase::V1 => "v1",
-                Phase::Later => "Later",
-            }
-            .into(),
-            status: status_key(f.status).into(),
-        });
-    }
-    rows
-}
-
-pub fn status_counts(features: &[FeatureInfo]) -> Vec<StatusCount> {
-    STATUS_ORDER
-        .iter()
-        .map(|s| StatusCount {
-            status: status_key(*s).into(),
-            label: s.label().into(),
-            count: features.iter().filter(|f| f.status == *s).count() as i32,
-        })
-        .collect()
-}
-
 pub fn identity_text(s: IdentityState) -> &'static str {
     match s {
         IdentityState::None => "No identity on this device yet.",
@@ -141,15 +71,25 @@ pub fn identity_text(s: IdentityState) -> &'static str {
     }
 }
 
+/// First letter or digit of a name, uppercased, for avatars.
+pub fn initial(name: &str) -> String {
+    name.chars()
+        .find(|c| c.is_alphanumeric())
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_default()
+}
+
 fn item(
     id: &str,
     title: impl Into<SharedString>,
     detail: impl Into<SharedString>,
     badge: &str,
 ) -> ListItem {
+    let title = title.into();
     ListItem {
         id: id.into(),
-        title: title.into(),
+        initial: initial(&title).into(),
+        title,
         detail: detail.into(),
         badge: badge.into(),
     }
@@ -169,12 +109,26 @@ pub fn conversation_item(c: &ConversationSummary) -> ListItem {
     )
 }
 
-pub fn message_item(m: &Message) -> ListItem {
-    let text = match &m.body {
+/// A message from the core as a chat row. Times are shown as UTC hours and minutes
+/// until the local store (milestone 2) brings real timestamps and time zones.
+pub fn chat_message(m: &Message) -> ChatMessage {
+    let body = match &m.body {
         MessageBody::Text { text } | MessageBody::System { text } => text.clone(),
         MessageBody::File { name, size, .. } => format!("📎 {name} ({})", human_size(*size)),
     };
-    item(m.id.as_str(), text, "", "")
+    let author = m
+        .sender
+        .as_ref()
+        .map_or_else(|| "Sotto".to_owned(), |a| a.0.clone());
+    let mins = m.sent_at_ms / 60_000;
+    ChatMessage {
+        initial: initial(&author).into(),
+        official: m.sender.is_none(),
+        author: author.into(),
+        time: format!("{:02}:{:02}", (mins / 60) % 24, mins % 60).into(),
+        body: body.into(),
+        ..Default::default()
+    }
 }
 
 pub fn community_item(c: &CommunitySummary) -> ListItem {
@@ -187,37 +141,11 @@ pub fn community_item(c: &CommunitySummary) -> ListItem {
 }
 
 pub fn channel_item(c: &Channel) -> ListItem {
-    let prefix = if c.kind == ChannelKind::Voice {
-        "🔊 "
-    } else {
-        "# "
-    };
     item(
         c.id.as_str(),
-        format!("{prefix}{}", c.name),
+        c.name.as_str(),
         "",
         if c.private { "Private" } else { "" },
-    )
-}
-
-pub fn transfer_item(t: &Transfer) -> ListItem {
-    let arrow = if t.direction == TransferDirection::Upload {
-        "↑"
-    } else {
-        "↓"
-    };
-    let state = match t.state {
-        TransferState::Queued => "Queued",
-        TransferState::Active => "Active",
-        TransferState::Paused => "Paused",
-        TransferState::Done => "Done",
-        TransferState::Failed => "Failed",
-    };
-    item(
-        t.id.as_str(),
-        format!("{arrow} {}", t.name),
-        format!("{} / {}", human_size(t.transferred), human_size(t.size)),
-        state,
     )
 }
 
@@ -265,16 +193,25 @@ pub fn stream_item(s: &StreamInfo) -> ListItem {
     )
 }
 
-pub fn trust_row(t: &TrustCheck) -> TrustCheckRow {
-    TrustCheckRow {
-        name: t.name.as_str().into(),
-        claim: t.claim.as_str().into(),
-        result: match t.result {
-            CheckResult::Pass => "pass",
-            CheckResult::Fail => "fail",
-            CheckResult::NotRun => "notRun",
-        }
-        .into(),
+/// A key-transparency or build check, posted in the Sotto community's #verify-us.
+pub fn trust_message(t: &TrustCheck) -> ChatMessage {
+    let (tag, status) = match t.result {
+        CheckResult::Pass => ("Pass", "verified"),
+        CheckResult::Fail => ("Fail", "fail"),
+        CheckResult::NotRun => ("Not run", ""),
+    };
+    let detail = t
+        .detail
+        .as_deref()
+        .map_or(String::new(), |d| format!("\n{d}"));
+    ChatMessage {
+        author: "Sotto".into(),
+        initial: "S".into(),
+        time: "Now".into(),
+        body: format!("{}: {}{detail}", t.name, t.claim).into(),
+        tag: tag.into(),
+        tag_status: status.into(),
+        official: true,
     }
 }
 
@@ -324,39 +261,24 @@ fn human_size(mut n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sotto_core::{all_features, Feature};
+    use sotto_core::Feature;
 
     #[test]
-    fn feature_rows_group_by_milestone_with_unscheduled_last() {
-        let features = all_features();
-        let rows = feature_rows(&features);
-        let headers: Vec<&str> = rows
-            .iter()
-            .filter(|r| !r.header.is_empty())
-            .map(|r| r.header.as_str())
-            .collect();
+    fn items_get_an_initial() {
+        assert_eq!(initial("# general"), "G");
+        assert_eq!(initial("élan"), "É");
+        assert_eq!(initial(""), "");
+        let c = channel_item(&Channel {
+            id: ChannelId::new("c1"),
+            community: CommunityId::new("x"),
+            name: "lounge".into(),
+            kind: ChannelKind::Voice,
+            private: true,
+        });
         assert_eq!(
-            headers.first(),
-            Some(&"MILESTONE 1: DESKTOP SHELL + STUBBED CORE")
+            (c.title.as_str(), c.initial.as_str(), c.badge.as_str()),
+            ("lounge", "L", "Private")
         );
-        assert_eq!(headers.last(), Some(&"NOT YET ON THE ROADMAP"));
-        // Every feature appears exactly once.
-        assert_eq!(
-            rows.iter().filter(|r| r.header.is_empty()).count(),
-            features.len()
-        );
-    }
-
-    #[test]
-    fn status_counts_add_up() {
-        let features = all_features();
-        let counts = status_counts(&features);
-        assert_eq!(
-            counts.iter().map(|c| c.count).sum::<i32>() as usize,
-            features.len()
-        );
-        let working = counts.iter().find(|c| c.status == "working").unwrap();
-        assert_eq!(working.count, 1);
     }
 
     #[test]

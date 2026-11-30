@@ -1,0 +1,185 @@
+import { AboutSlint, LineEdit, Switch, ScrollView } from "std-widgets.slint";
+import { AppState, Backend } from "../state.slint";
+import { Avatar, Btn, Card, Divider, FieldLabel, GapBanner, IconBtn, ItemList, Muted, SectionLabel, Theme } from "../common.slint";
+
+component NavRow inherits Rectangle {
+    in property <string> id;
+    in property <string> text;
+    property <bool> active: AppState.settings-section == id;
+    height: 32px;
+    border-radius: 6px;
+    background: active ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
+    touch := TouchArea { mouse-cursor: pointer; clicked => { Backend.open-settings(root.id); } }
+    Text {
+        x: 10px;
+        text: root.text;
+        color: root.active ? Theme.text : Theme.muted;
+        font-weight: root.active ? 600 : 400;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+}
+
+component Heading inherits Text {
+    font-size: 20px;
+    font-weight: 700;
+    color: Theme.text;
+}
+
+component Account inherits VerticalLayout {
+    spacing: 14px;
+    Heading { text: "My account"; }
+    GapBanner { gap: AppState.profile-gap; }
+    Card {
+        HorizontalLayout {
+            spacing: 12px;
+            Avatar { initial: AppState.profile-initial; name: AppState.profile-name; size: 56px; }
+            VerticalLayout {
+                alignment: center;
+                Text { text: AppState.profile-name; font-size: 17px; font-weight: 700; color: Theme.text; }
+                Muted { text: "No phone number or email is attached to this account."; font-size: 12px; }
+            }
+        }
+    }
+    FieldLabel { text: "USERNAME (OPTIONAL)"; }
+    Muted { text: "Lets people find you. It's published to the public key log so nobody can swap your key."; font-size: 12px; }
+    HorizontalLayout {
+        spacing: 8px;
+        username := LineEdit { placeholder-text: "Pick a username"; }
+        Btn { text: "Save"; kind: "primary"; clicked => { Backend.set-username(username.text); } }
+    }
+    FieldLabel { text: "SAFETY NUMBER"; }
+    Muted { text: AppState.safety-number != "" ? AppState.safety-number : "Appears once you have an identity. Compare it in person to verify each other."; font-family: AppState.safety-number != "" ? "monospace" : ""; }
+    Divider { }
+    HorizontalLayout { alignment: start; Btn { text: "Lock Sotto"; kind: "danger"; clicked => { Backend.lock(); } } }
+}
+
+component Devices inherits VerticalLayout {
+    spacing: 14px;
+    Heading { text: "Devices"; }
+    Muted { text: "Each device has its own hardware-backed key. Everyone you talk to sees when one is added."; }
+    GapBanner { gap: AppState.devices-gap; }
+    ItemList { items: AppState.devices; empty: "No devices yet."; clicked(d) => { if d.badge == "Revoke" { Backend.revoke-device(d.id); } } }
+    Divider { }
+    FieldLabel { text: "LINK A NEW DEVICE"; }
+    HorizontalLayout {
+        spacing: 8px;
+        Btn { text: "Show link code"; kind: "primary"; clicked => { Backend.start-device-link(); } }
+        if AppState.link-code != "": Text { text: AppState.link-code; font-family: "monospace"; color: Theme.text; vertical-alignment: center; }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        code := LineEdit { placeholder-text: "Code from your other device"; }
+        Btn { text: "Link"; clicked => { Backend.complete-device-link(code.text); } }
+    }
+}
+
+component Privacy inherits VerticalLayout {
+    spacing: 14px;
+    Heading { text: "Privacy"; }
+    GapBanner { gap: AppState.settings-gap; }
+    HorizontalLayout {
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Text { text: "Link previews"; color: Theme.text; font-weight: 600; }
+            Muted { text: "Fetched by your device, never by our servers."; font-size: 12px; }
+        }
+        previews := Switch { checked: AppState.link-previews; }
+    }
+    HorizontalLayout {
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Text { text: "Always relay calls"; color: Theme.text; font-weight: 600; }
+            Muted { text: "Hides your IP address from the people you call, at some cost in quality."; font-size: 12px; }
+        }
+        relay := Switch { checked: AppState.always-relay; }
+    }
+    HorizontalLayout { alignment: start; Btn { text: "Save"; kind: "primary"; clicked => { Backend.save-settings(previews.checked, relay.checked); } } }
+}
+
+component Server inherits VerticalLayout {
+    spacing: 14px;
+    Heading { text: "Server"; }
+    Muted { text: "Sotto runs servers that can't read your messages. You can also point the app at your own."; }
+    FieldLabel { text: "SERVER URL"; }
+    HorizontalLayout {
+        spacing: 8px;
+        url := LineEdit { text: AppState.server-url; placeholder-text: "https://"; }
+        Btn { text: "Use this server"; kind: "primary"; clicked => { Backend.set-server-url(url.text); } }
+    }
+}
+
+component Backup inherits VerticalLayout {
+    spacing: 14px;
+    Heading { text: "Backup"; }
+    Muted { text: "Your history is encrypted with a key from your recovery phrase before it leaves this device."; }
+    FieldLabel { text: "BACKUP FILE"; }
+    path := LineEdit { placeholder-text: "/path/to/sotto-backup"; }
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Btn { text: "Export"; kind: "primary"; clicked => { Backend.export-backup(path.text); } }
+        Btn { text: "Import"; clicked => { Backend.import-backup(path.text); } }
+    }
+}
+
+component About inherits VerticalLayout {
+    spacing: 14px;
+    Heading { text: "About"; }
+    Muted { text: "Sotto " + AppState.app-version + " · sotto-core " + AppState.core-version; }
+    Muted { text: "Milestone 1 preview. See the Sotto community in the left rail for what's built and what's next."; }
+    HorizontalLayout { alignment: start; AboutSlint { } }
+}
+
+export component SettingsOverlay inherits Rectangle {
+    background: Theme.main;
+    TouchArea { }
+    HorizontalLayout {
+        Rectangle {
+            background: Theme.side;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                alignment: end;
+                VerticalLayout {
+                    width: 220px;
+                    padding: 20px;
+                    padding-top: 48px;
+                    spacing: 2px;
+                    alignment: start;
+                    SectionLabel { text: "USER SETTINGS"; height: 24px; }
+                    NavRow { id: "account"; text: "My account"; }
+                    NavRow { id: "devices"; text: "Devices"; }
+                    NavRow { id: "privacy"; text: "Privacy"; }
+                    SectionLabel { text: "APP SETTINGS"; height: 32px; vertical-alignment: bottom; }
+                    NavRow { id: "server"; text: "Server"; }
+                    NavRow { id: "backup"; text: "Backup"; }
+                    NavRow { id: "about"; text: "About"; }
+                }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 2;
+            HorizontalLayout {
+                ScrollView {
+                    VerticalLayout {
+                        padding: 40px;
+                        padding-top: 48px;
+                        alignment: start;
+                        if AppState.settings-section == "account": Account { }
+                        if AppState.settings-section == "devices": Devices { }
+                        if AppState.settings-section == "privacy": Privacy { }
+                        if AppState.settings-section == "server": Server { }
+                        if AppState.settings-section == "backup": Backup { }
+                        if AppState.settings-section == "about": About { }
+                    }
+                }
+                VerticalLayout {
+                    padding: 40px;
+                    padding-left: 0;
+                    alignment: start;
+                    IconBtn { glyph: "✕"; clicked => { AppState.overlay = ""; } }
+                }
+            }
+        }
+    }
+}

@@ -1,16 +1,24 @@
 import { Palette } from "std-widgets.slint";
 import { Gap, ListItem } from "state.slint";
 
-// Status colors. Light values meet WCAG AA (>= 5:1) on their pill backgrounds.
+// Sotto's palette: slate surfaces with the green accent from the app icon.
+// Status colors in light mode meet WCAG AA (>= 5:1) on their pill backgrounds.
 export global Theme {
     out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
-    out property <brush> muted: dark ? #97a2b1 : #5f6b7a;
-    out property <brush> card: dark ? #1a2029 : #ffffff;
-    out property <brush> page: dark ? #12161c : #f6f7f9;
-    out property <brush> sidebar: dark ? #161b22 : #eef0f3;
+    out property <brush> rail: dark ? #0e1216 : #dfe4ea;
+    out property <brush> side: dark ? #151a20 : #eef1f4;
+    out property <brush> main: dark ? #1b2128 : #ffffff;
+    out property <brush> raised: dark ? #232a33 : #f4f6f8;
+    out property <brush> hover: dark ? #2a323d : #e6eaef;
+    out property <brush> selected: dark ? #313a46 : #dde3ea;
     out property <brush> line: dark ? #2a323d : #dde1e7;
-    out property <brush> danger: dark ? #e0645c : #b4322b;
+    out property <brush> text: dark ? #e6eaf0 : #17202b;
+    out property <brush> muted: dark ? #97a2b1 : #5f6b7a;
+    out property <color> accent: dark ? #5bb38a : #2f7d5b;
+    out property <brush> accent-text: dark ? #0e1a14 : #ffffff;
+    out property <color> danger: dark ? #e0645c : #b4322b;
     out property <brush> banner: dark ? #3a2c12 : #fdf3e1;
+    out property <brush> scrim: #0a0e14a6;
 
     pure public function fg(status: string) -> brush {
         if status == "stub" { return dark ? #e0a84a : #8a5a12; }
@@ -36,6 +44,15 @@ export global Theme {
         if status == "notRun" { return "Not run"; }
         return status;
     }
+    // A stable avatar color per name.
+    pure public function avatar(name: string) -> brush {
+        if name.character-count == 0 { return #5f6b7a; }
+        if mod(name.character-count, 5) == 0 { return #2f7d5b; }
+        if mod(name.character-count, 5) == 1 { return #2563a8; }
+        if mod(name.character-count, 5) == 2 { return #8a5a12; }
+        if mod(name.character-count, 5) == 3 { return #7a3e9d; }
+        return #a8432f;
+    }
 }
 
 export component Pill inherits Rectangle {
@@ -44,6 +61,7 @@ export component Pill inherits Rectangle {
     background: Theme.bg(status);
     border-radius: self.height / 2;
     horizontal-stretch: 0;
+    vertical-stretch: 0;
     HorizontalLayout {
         padding-left: 8px;
         padding-right: 8px;
@@ -59,21 +77,82 @@ export component Pill inherits Rectangle {
     }
 }
 
-export component Dot inherits Rectangle {
-    in property <string> status;
-    width: 8px;
-    height: 8px;
-    border-radius: 4px;
-    background: Theme.fg(status);
-    visible: status != "";
+// Our own button so the accent matches Sotto's palette on every platform.
+export component Btn inherits Rectangle {
+    in property <string> text;
+    // "primary", "secondary", "danger" or "ghost"
+    in property <string> kind: "secondary";
+    callback clicked();
+    min-height: 32px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: 6px;
+    background: kind == "primary" ? (touch.has-hover ? Theme.accent.darker(15%) : Theme.accent)
+        : kind == "danger" ? (touch.has-hover ? Theme.danger.darker(15%) : Theme.danger)
+        : kind == "ghost" ? (touch.has-hover ? Theme.hover : transparent)
+        : (touch.has-hover ? Theme.selected : Theme.hover);
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: root.text;
+            font-weight: 600;
+            color: root.kind == "primary" ? Theme.accent-text : root.kind == "danger" ? #ffffff : Theme.text;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+// Round icon button for toolbars. Glyphs are plain Unicode, so no icon font is needed.
+export component IconBtn inherits Rectangle {
+    in property <string> glyph;
+    in property <bool> active;
+    in property <bool> danger;
+    callback clicked();
+    width: 32px;
+    height: 32px;
+    border-radius: 16px;
+    background: danger ? Theme.danger : active ? Theme.accent : touch.has-hover ? Theme.hover : transparent;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Text {
+        text: root.glyph;
+        font-size: 15px;
+        color: root.danger ? #ffffff : root.active ? Theme.accent-text : Theme.muted;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component Avatar inherits Rectangle {
+    in property <string> initial;
+    in property <string> name;
+    in property <length> size: 32px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: Theme.avatar(name);
+    Text {
+        text: root.initial;
+        font-size: root.size * 0.42;
+        font-weight: 700;
+        color: #ffffff;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
 }
 
 export component Card inherits Rectangle {
     in property <string> title;
-    background: Theme.card;
-    border-color: Theme.line;
-    border-width: 1px;
-    border-radius: 10px;
+    background: Theme.raised;
+    border-radius: 8px;
     VerticalLayout {
         padding: 14px;
         spacing: 8px;
@@ -83,6 +162,7 @@ export component Card inherits Rectangle {
             text: root.title;
             font-size: 15px;
             font-weight: 700;
+            color: Theme.text;
         }
         @children
     }
@@ -94,20 +174,17 @@ export component GapBanner inherits Rectangle {
     visible: gap.shown;
     height: gap.shown ? self.preferred-height : 0;
     background: Theme.banner;
-    border-radius: 8px;
+    border-radius: 6px;
     HorizontalLayout {
         padding: 8px;
-        spacing: 10px;
+        spacing: 8px;
         alignment: start;
-        Pill {
-            status: "stub";
-            vertical-stretch: 0;
-            height: self.preferred-height;
-        }
+        VerticalLayout { alignment: start; Pill { status: "stub"; } }
         Text {
             text: root.gap.feature + " isn't built yet (" + root.gap.milestone + "). " + root.gap.operation + " returned NotImplemented.";
             wrap: word-wrap;
-            font-size: 13px;
+            font-size: 12px;
+            color: Theme.text;
             horizontal-stretch: 1;
         }
     }
@@ -124,53 +201,42 @@ export component Empty inherits Text {
     wrap: word-wrap;
 }
 
-export component ScreenHeader inherits HorizontalLayout {
-    in property <string> title;
-    in property <string> subtitle;
-    spacing: 16px;
-    VerticalLayout {
-        spacing: 4px;
-        horizontal-stretch: 1;
-        Text {
-            text: root.title;
-            font-size: 22px;
-            font-weight: 700;
-        }
-        Muted {
-            text: root.subtitle;
-        }
-    }
-    VerticalLayout {
-        alignment: start;
-        @children
-    }
+export component SectionLabel inherits Text {
+    font-size: 11px;
+    font-weight: 700;
+    color: Theme.muted;
 }
 
 export component FieldLabel inherits Text {
     font-weight: 600;
-    font-size: 13px;
+    font-size: 12px;
+    color: Theme.muted;
 }
 
+export component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.line;
+}
+
+// Clickable rows for settings and friends lists.
 export component ItemList inherits VerticalLayout {
     in property <[ListItem]> items;
     in property <string> empty;
-    in property <string> selected;
     callback clicked(ListItem);
-    spacing: 4px;
+    spacing: 2px;
     for item in root.items: Rectangle {
-        border-radius: 7px;
-        border-width: 1px;
-        border-color: Theme.line;
-        background: item.id == root.selected ? Theme.bg("working") : touch.has-hover ? Theme.page : Theme.card;
+        border-radius: 6px;
+        background: touch.has-hover ? Theme.hover : transparent;
         touch := TouchArea {
             clicked => { root.clicked(item); }
         }
         HorizontalLayout {
             padding: 8px;
-            spacing: 8px;
-            Text { text: item.title; horizontal-stretch: 1; overflow: elide; }
-            if item.detail != "": Muted { text: item.detail; horizontal-stretch: 0; wrap: no-wrap; }
-            if item.badge != "": Pill { status: "working"; text: item.badge; }
+            spacing: 10px;
+            Avatar { initial: item.initial; name: item.title; size: 28px; }
+            Text { text: item.title; color: Theme.text; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+            if item.detail != "": Muted { text: item.detail; wrap: no-wrap; vertical-alignment: center; }
+            if item.badge != "": VerticalLayout { alignment: center; Pill { status: "working"; text: item.badge; } }
         }
     }
     if root.items.length == 0: Empty { text: root.empty; }

@@ -3,12 +3,16 @@
 //! The UI (ui/*.slint) never talks to the core itself. It fires `Backend` callbacks;
 //! this file runs the matching core call on a Tokio runtime and writes the result
 //! back into `AppState` on the UI thread. Errors, including `NotImplemented` from
-//! stubbed features, become the in-app alert or an inline notice on the screen.
+//! stubbed features, become the in-app alert or an inline notice in the view.
+//!
+//! The layout is a chat app: communities rail, channel or DM list, conversation pane.
+//! The built-in Sotto community (see `showcase`) presents the project's progress.
 
 // Hide the console window on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod convert;
+mod showcase;
 
 use std::future::Future;
 use std::path::PathBuf;
@@ -17,66 +21,11 @@ use std::sync::Arc;
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use sotto_core::types::*;
-use sotto_core::{Core, CoreConfig, CoreError, FeatureStatus};
+use sotto_core::{Core, CoreConfig, CoreError};
 
 use convert::*;
 
 slint::include_modules!();
-
-/// Sidebar order: (id, title, group, sotto-core features the screen exercises).
-const SCREENS: &[(&str, &str, &str, &[&str])] = &[
-    (
-        "onboarding",
-        "Welcome",
-        "Start",
-        &["identity.recovery", "identity.device-keys"],
-    ),
-    (
-        "dms",
-        "Direct messages",
-        "Talk",
-        &["messaging.dm", "messaging.extras", "messaging.disappearing"],
-    ),
-    ("groups", "Groups", "Talk", &["messaging.groups"]),
-    ("communities", "Communities", "Talk", &["community.core"]),
-    ("channels", "Channels", "Talk", &["community.core"]),
-    (
-        "voice",
-        "Voice and video",
-        "Talk",
-        &["media.calls", "media.voice-channels"],
-    ),
-    ("files", "Files", "Share", &["files.transfer"]),
-    ("streaming", "Go live", "Share", &["media.streaming"]),
-    (
-        "contacts",
-        "Contacts",
-        "Account",
-        &["trust.key-transparency"],
-    ),
-    (
-        "devices",
-        "Devices",
-        "Account",
-        &["identity.multi-device", "identity.anonymous"],
-    ),
-    (
-        "settings",
-        "Settings",
-        "Account",
-        &[
-            "storage.local-db",
-            "server.self-hosting",
-            "storage.history-backup",
-        ],
-    ),
-    (
-        "status",
-        "Project status",
-        "Project",
-        &["app.project-status"],
-    ),
-];
 
 /// Bridges UI callbacks to core calls. Cheap to clone into every callback.
 #[derive(Clone)]
@@ -113,8 +62,8 @@ impl Bridge {
         self.act(call, |_, ()| {});
     }
 
-    /// Loads data for a screen section. NotImplemented becomes that section's inline
-    /// notice instead of an alert, so opening a screen never pops a dialog.
+    /// Loads data for a view. NotImplemented becomes that view's inline notice
+    /// instead of an alert, so navigating never pops a dialog.
     fn load<T, Fut, Ok, G>(&self, call: impl FnOnce(Arc<Core>) -> Fut, on_ok: Ok, set_gap: G)
     where
         T: Send + 'static,
@@ -139,94 +88,211 @@ impl Bridge {
         });
     }
 
-    fn open_screen(&self, id: &str) {
-        match id {
-            "onboarding" => self.load(
-                |c| async move { c.identity_state().await },
-                |ui, s| {
-                    ui.global::<AppState>()
-                        .set_identity_text(identity_text(s).into())
-                },
-                |st, g| {
-                    st.set_identity_text("Identity status unavailable.".into());
-                    st.set_identity_gap(g);
-                },
-            ),
-            "dms" | "groups" => self.load(
-                |c| async move { c.conversations().await },
+    /// Loads the account shown in the user panel and settings.
+    fn load_profile(&self) {
+        self.load(
+            |c| async move { c.profile().await },
+            |ui, p| {
+                let st = ui.global::<AppState>();
+                let name = p.username.unwrap_or_else(|| "Anonymous".to_owned());
+                st.set_profile_initial(initial(&name).into());
+                st.set_profile_name(name.into());
+                st.set_safety_number(p.safety_number.into());
+            },
+            |st, g| st.set_profile_gap(g),
+        );
+    }
+
+    fn open_home(&self) {
+        self.state(|st| st.set_mode("home".into()));
+        self.load(
+            |c| async move { c.conversations().await },
+            |ui, list| {
+                ui.global::<AppState>()
+                    .set_conversations(model(list.iter().map(conversation_item)))
+            },
+            |st, g| st.set_conversations_gap(g),
+        );
+        if self.state(|st| st.get_home_tab() == "friends") {
+            self.open_friends();
+        }
+    }
+
+    fn open_friends(&self) {
+        self.state(|st| st.set_home_tab("friends".into()));
+        self.load(
+            |c| async move { c.contacts().await },
+            |ui, list| {
+                ui.global::<AppState>()
+                    .set_contacts(model(list.iter().map(contact_item)))
+            },
+            |st, g| st.set_contacts_gap(g),
+        );
+    }
+
+    /// The communities rail: the built-in Sotto community, then the user's own.
+    fn load_communities(&self) {
+        let sotto = ListItem {
+            id: showcase::COMMUNITY_ID.into(),
+            title: showcase::COMMUNITY_NAME.into(),
+            initial: "S".into(),
+            ..Default::default()
+        };
+        self.state(|st| st.set_communities(model(std::iter::once(sotto.clone()))));
+        self.load(
+            |c| async move { c.communities().await },
+            move |ui, list| {
+                ui.global::<AppState>().set_communities(model(
+                    std::iter::once(sotto).chain(list.iter().map(community_item)),
+                ))
+            },
+            |st, g| st.set_communities_gap(g),
+        );
+    }
+
+    fn open_community(&self, id: String, name: String) {
+        self.state(|st| {
+            st.set_mode("community".into());
+            st.set_selected_community(id.clone().into());
+            st.set_selected_community_name(name.into());
+            st.set_channels_gap(Gap::default());
+        });
+        if id == showcase::COMMUNITY_ID {
+            let (text, voice): (Vec<_>, Vec<_>) = showcase::CHANNELS.iter().partition(|c| !c.voice);
+            let row = |c: &&showcase::ShowChannel| ListItem {
+                id: c.id().into(),
+                title: c.slug.into(),
+                initial: initial(c.slug).into(),
+                badge: if c.locked_until().is_some() {
+                    "locked"
+                } else {
+                    ""
+                }
+                .into(),
+                ..Default::default()
+            };
+            self.state(|st| {
+                st.set_text_channels(model(text.iter().map(row)));
+                st.set_voice_channels(model(voice.iter().map(row)));
+            });
+            let first = &showcase::CHANNELS[0];
+            self.select_channel(first.id(), first.slug.to_owned(), "text".to_owned());
+            return;
+        }
+        self.state(|st| {
+            st.set_text_channels(model(std::iter::empty()));
+            st.set_voice_channels(model(std::iter::empty()));
+            st.set_selected_channel(SharedString::new());
+            st.set_selected_channel_name(SharedString::new());
+            st.set_selected_channel_kind("text".into());
+            st.set_messages(model(std::iter::empty()));
+        });
+        self.load(
+            move |c| async move { c.channels(CommunityId::new(id)).await },
+            |ui, list| {
+                let st = ui.global::<AppState>();
+                let (voice, text): (Vec<_>, Vec<_>) =
+                    list.iter().partition(|c| c.kind == ChannelKind::Voice);
+                st.set_text_channels(model(text.into_iter().map(channel_item)));
+                st.set_voice_channels(model(voice.into_iter().map(channel_item)));
+            },
+            |st, g| st.set_channels_gap(g),
+        );
+    }
+
+    fn select_channel(&self, id: String, name: String, kind: String) {
+        let show = showcase::channel(&id);
+        self.state(|st| {
+            st.set_selected_channel(id.clone().into());
+            st.set_selected_channel_name(name.into());
+            st.set_selected_channel_kind(kind.clone().into());
+            st.set_channel_topic(show.map_or("", |c| c.topic).into());
+            let locked = show.and_then(showcase::ShowChannel::locked_until);
+            st.set_channel_locked(locked.is_some());
+            st.set_channel_unlocks(locked.unwrap_or_default().into());
+            st.set_channel_readonly(show.is_some_and(|c| c.feature.is_none()));
+            st.set_messages_gap(Gap::default());
+            st.set_streams(model(std::iter::empty()));
+        });
+        if kind == "voice" {
+            let community = self.state(|st| st.get_selected_community().to_string());
+            self.load(
+                move |c| async move { c.live_streams(CommunityId::new(community)).await },
                 |ui, list| {
-                    let st = ui.global::<AppState>();
-                    let (direct, groups): (Vec<_>, Vec<_>) = list
-                        .into_iter()
-                        .partition(|c| c.kind == ConversationKind::Direct);
-                    st.set_direct_conversations(model(direct.iter().map(conversation_item)));
-                    st.set_group_conversations(model(groups.iter().map(conversation_item)));
-                },
-                |st, g| st.set_conversations_gap(g),
-            ),
-            "communities" => self.load(
-                |c| async move { c.communities().await },
-                |ui, list| {
                     ui.global::<AppState>()
-                        .set_communities(model(list.iter().map(community_item)))
+                        .set_streams(model(list.iter().map(stream_item)))
                 },
-                |st, g| st.set_communities_gap(g),
-            ),
-            "channels" => {
-                let community = self.state(|st| st.get_selected_community());
+                |st, g| st.set_streams_gap(g),
+            );
+        }
+        if let Some(ch) = show {
+            let posts = showcase::messages(ch, &self.core.features());
+            self.state(|st| st.set_messages(model(posts.clone().into_iter())));
+            if ch.slug == "verify-us" {
+                // Live results from this device go under the claims once checks ship.
                 self.load(
-                    move |c| async move { c.channels(CommunityId::new(community)).await },
-                    |ui, list| {
-                        ui.global::<AppState>()
-                            .set_channels(model(list.iter().map(channel_item)))
+                    |c| async move { c.trust_checks().await },
+                    move |ui, checks| {
+                        ui.global::<AppState>().set_messages(model(
+                            posts.into_iter().chain(checks.iter().map(trust_message)),
+                        ))
                     },
-                    |st, g| st.set_channels_gap(g),
+                    |st, g| st.set_messages_gap(g),
                 );
             }
-            "files" => self.load(
-                |c| async move { c.transfers().await },
+            return;
+        }
+        self.state(|st| {
+            st.set_channel_topic(SharedString::new());
+            st.set_messages(model(std::iter::empty()));
+        });
+        if kind == "text" {
+            self.load(
+                move |c| async move { c.channel_messages(ChannelId::new(id), None, 50).await },
                 |ui, list| {
                     ui.global::<AppState>()
-                        .set_transfers(model(list.iter().map(transfer_item)))
+                        .set_messages(model(list.iter().map(chat_message)))
                 },
-                |st, g| st.set_transfers_gap(g),
-            ),
-            "streaming" => self.refresh_streams(String::new(), false),
-            "contacts" => self.load(
-                |c| async move { c.contacts().await },
+                |st, g| st.set_messages_gap(g),
+            );
+        }
+    }
+
+    fn select_conversation(&self, id: String, title: String) {
+        self.state(|st| {
+            st.set_home_tab("dm".into());
+            st.set_selected_conversation(id.clone().into());
+            st.set_selected_conversation_title(title.into());
+            st.set_channel_readonly(false);
+            st.set_channel_locked(false);
+            st.set_messages(model(std::iter::empty()));
+        });
+        self.load(
+            move |c| async move { c.messages(ConversationId::new(id), None, 50).await },
+            |ui, list| {
+                ui.global::<AppState>()
+                    .set_messages(model(list.iter().map(chat_message)))
+            },
+            |st, g| st.set_messages_gap(g),
+        );
+    }
+
+    fn open_settings(&self, section: String) {
+        self.state(|st| {
+            st.set_overlay("settings".into());
+            st.set_settings_section(section.clone().into());
+        });
+        match section.as_str() {
+            "account" => self.load_profile(),
+            "devices" => self.load(
+                |c| async move { c.devices().await },
                 |ui, list| {
                     ui.global::<AppState>()
-                        .set_contacts(model(list.iter().map(contact_item)))
+                        .set_devices(model(list.iter().map(device_item)))
                 },
-                |st, g| st.set_contacts_gap(g),
+                |st, g| st.set_devices_gap(g),
             ),
-            "devices" => {
-                self.load(
-                    |c| async move { c.profile().await },
-                    |ui, p| {
-                        let st = ui.global::<AppState>();
-                        st.set_profile_text(
-                            p.username
-                                .map_or("No username".into(), |u| format!("@{u}"))
-                                .into(),
-                        );
-                        st.set_safety_number(p.safety_number.into());
-                    },
-                    |st, g| {
-                        st.set_profile_text("No identity yet.".into());
-                        st.set_profile_gap(g);
-                    },
-                );
-                self.load(
-                    |c| async move { c.devices().await },
-                    |ui, list| {
-                        ui.global::<AppState>()
-                            .set_devices(model(list.iter().map(device_item)))
-                    },
-                    |st, g| st.set_devices_gap(g),
-                );
-            }
-            "settings" => self.load(
+            "privacy" | "server" => self.load(
                 |c| async move { c.settings().await },
                 |ui, s| {
                     let st = ui.global::<AppState>();
@@ -236,36 +302,30 @@ impl Bridge {
                 },
                 |st, g| st.set_settings_gap(g),
             ),
-            "status" => {
-                if let Some(ui) = self.ui.upgrade() {
-                    fill_features(&ui, &self.core);
-                }
-                self.load(
-                    |c| async move { c.trust_checks().await },
-                    |ui, list| {
-                        ui.global::<AppState>()
-                            .set_trust_checks(model(list.iter().map(trust_row)))
-                    },
-                    |st, g| st.set_trust_gap(g),
-                );
-            }
             _ => {}
         }
     }
 
-    /// Reloads live streams. A manual refresh (`alert`) also shows errors as an alert.
-    fn refresh_streams(&self, community: String, alert: bool) {
-        let call =
-            move |c: Arc<Core>| async move { c.live_streams(CommunityId::new(community)).await };
-        let on_ok = |ui: &AppWindow, list: Vec<StreamInfo>| {
-            ui.global::<AppState>()
-                .set_streams(model(list.iter().map(stream_item)))
-        };
-        if alert {
-            self.act(call, on_ok);
-        } else {
-            self.load(call, on_ok, |st, g| st.set_streams_gap(g));
-        }
+    /// Where a message, file or stream goes: the open DM, or the open channel.
+    fn target(&self) -> Target {
+        self.state(|st| {
+            if st.get_mode() == "home" {
+                Target::Dm(ConversationId::new(st.get_selected_conversation()))
+            } else {
+                Target::Channel(ChannelId::new(st.get_selected_channel()))
+            }
+        })
+    }
+
+    /// Opens the app shell on the Sotto community's #welcome.
+    fn enter_app(&self) {
+        self.state(|st| st.set_view("app".into()));
+        self.load_profile();
+        self.load_communities();
+        self.open_community(
+            showcase::COMMUNITY_ID.to_owned(),
+            showcase::COMMUNITY_NAME.to_owned(),
+        );
     }
 
     fn state<R>(&self, f: impl FnOnce(&AppState) -> R) -> R {
@@ -313,23 +373,13 @@ fn show_alert(ui: &AppWindow, err: &CoreError) {
     alert.set_open(true);
 }
 
-fn fill_features(ui: &AppWindow, core: &Core) {
-    let features = core.features();
-    let st = ui.global::<AppState>();
-    st.set_features(model(feature_rows(&features).into_iter()));
-    st.set_status_counts(model(status_counts(&features).into_iter()));
-    st.set_feature_total(features.len() as i32);
-    let status_of = |id: &str| features.iter().find(|f| f.id.id() == id).map(|f| f.status);
-    st.set_screens(model(SCREENS.iter().map(|(id, title, group, fs)| {
-        // A screen is only as far along as its least-finished feature.
-        let worst: Option<FeatureStatus> = fs.iter().filter_map(|f| status_of(f)).min();
-        ScreenItem {
-            id: (*id).into(),
-            title: (*title).into(),
-            group: (*group).into(),
-            status: worst.map(status_key).unwrap_or_default().into(),
-        }
-    })));
+enum Target {
+    Dm(ConversationId),
+    Channel(ChannelId),
+}
+
+fn close_overlay(ui: &AppWindow) {
+    ui.global::<AppState>().set_overlay(SharedString::new());
 }
 
 fn wire(ui: &AppWindow, b: &Bridge) {
@@ -356,66 +406,113 @@ fn wire(ui: &AppWindow, b: &Bridge) {
         }};
     }
 
-    on!(on_open_screen, |b, id| b.open_screen(&id));
-
-    // Welcome
+    // Onboarding
     on!(on_create_identity, |b| b.act(
         |c| async move { c.create_identity().await },
-        |ui, id| ui.global::<AppState>().set_recovery_phrase(model(
-            id.recovery_phrase.into_iter().map(SharedString::from)
-        )),
+        |ui, id| ui
+            .global::<AppState>()
+            .set_recovery_phrase(phrase_text(&id.recovery_phrase).into()),
     ));
-    on!(on_restore_identity, |b, phrase| b.act(
-        move |c| async move { c.restore_identity(words(&phrase)).await },
-        |ui, _| ui.global::<AppState>().set_screen("dms".into()),
-    ));
-    on!(on_unlock, |b| b.fire(|c| async move { c.unlock().await }));
-
-    // Conversations
-    on!(on_select_conversation, |b, id, title| {
-        b.state(|st| {
-            st.set_selected_conversation(id.clone().into());
-            st.set_selected_conversation_title(title.into());
-        });
-        b.load(
-            move |c| async move { c.messages(ConversationId::new(id), None, 50).await },
-            |ui, list| {
-                ui.global::<AppState>()
-                    .set_messages(model(list.iter().map(message_item)))
-            },
-            |st, g| st.set_messages_gap(g),
-        );
-    });
-    on!(on_start_dm, |b, username| b.act(
-        move |c| async move {
-            let contact = c.lookup_username(username).await?;
-            c.start_dm(contact.account).await
-        },
-        |ui, conv| {
-            let st = ui.global::<AppState>();
-            st.set_selected_conversation(conv.id.0.into());
-            st.set_selected_conversation_title(conv.title.into());
-        },
-    ));
-    on!(on_send_text, |b, conv, text| b.act(
-        move |c| async move { c.send_text(ConversationId::new(conv), text).await },
-        |_, _| {},
-    ));
-    on!(on_attach_file, |b, conv| b.act(
-        move |c| async move { c.send_file(ConversationId::new(conv), PathBuf::new()).await },
-        |_, _| {},
-    ));
-    on_raw!(on_start_call, |b, conv, video| {
-        let conv = conv.to_string();
+    on!(on_restore_identity, |b, phrase| {
+        let b2 = b.clone();
         b.act(
-            move |c| async move { c.start_call(ConversationId::new(conv), video).await },
-            set_call,
+            move |c| async move { c.restore_identity(words(&phrase)).await },
+            move |_, _| b2.enter_app(),
         );
     });
-    on!(on_set_disappearing, |b, conv| b.fire(move |c| async move {
-        c.set_disappearing_timer(ConversationId::new(conv), Some(86_400))
-            .await
-    }));
+    on!(on_unlock, |b| {
+        let b2 = b.clone();
+        b.act(
+            |c| async move { c.unlock().await },
+            move |_, ()| b2.enter_app(),
+        );
+    });
+    on!(on_skip_onboarding, |b| b.enter_app());
+
+    // Navigation
+    on!(on_open_home, |b| b.open_home());
+    on!(on_open_friends, |b| b.open_friends());
+    on!(on_open_community, |b, id, name| b.open_community(id, name));
+    on!(on_open_settings, |b, section| b.open_settings(section));
+    on!(on_select_conversation, |b, id, title| b
+        .select_conversation(id, title));
+    on!(on_select_channel, |b, id, name, kind| b
+        .select_channel(id, name, kind));
+
+    // Chat
+    on!(on_send_message, |b, text| match b.target() {
+        Target::Dm(conv) => b.act(
+            move |c| async move { c.send_text(conv, text).await },
+            |_, _| {},
+        ),
+        Target::Channel(ch) => b.act(
+            move |c| async move { c.send_channel_text(ch, text).await },
+            |_, _| {},
+        ),
+    });
+    on!(on_try_locked, |b| {
+        let id = b.state(|st| st.get_selected_channel().to_string());
+        let Some(demo) = showcase::channel(&id).and_then(|c| c.demo) else {
+            return;
+        };
+        let channel = ChannelId::new(id);
+        match demo {
+            showcase::Demo::SendText => b.act(
+                |c| async move {
+                    c.send_text(ConversationId::new("preview"), "Hello from Sotto".into())
+                        .await
+                },
+                |_, _| {},
+            ),
+            showcase::Demo::CreateGroup => b.act(
+                |c| async move { c.create_group("Preview group".into(), Vec::new()).await },
+                |_, _| {},
+            ),
+            showcase::Demo::SendFile => b.act(
+                |c| async move {
+                    c.send_file(ConversationId::new("preview"), PathBuf::from("preview.txt"))
+                        .await
+                },
+                |_, _| {},
+            ),
+            showcase::Demo::JoinVoice => b.act(
+                move |c| async move { c.join_voice_channel(channel).await },
+                set_call,
+            ),
+            showcase::Demo::StartStream => b.act(
+                move |c| async move {
+                    c.start_stream(channel, StreamSource::Screen, "1080p60".into())
+                        .await
+                },
+                |ui, s| ui.global::<AppState>().set_live_stream_id(s.id.0.into()),
+            ),
+        }
+    });
+    on!(on_attach_file, |b, path| {
+        // Channels share files through the same encrypted transfer as DMs.
+        let conv = match b.target() {
+            Target::Dm(c) => c,
+            Target::Channel(ch) => ConversationId::new(ch.0),
+        };
+        b.act(
+            move |c| async move { c.send_file(conv, PathBuf::from(path)).await },
+            |ui, _| close_overlay(ui),
+        );
+    });
+    on!(on_set_disappearing, |b| {
+        let conv = b.state(|st| ConversationId::new(st.get_selected_conversation()));
+        b.fire(move |c| async move { c.set_disappearing_timer(conv, Some(86_400)).await });
+    });
+    on!(on_start_dm, |b, username| {
+        let b2 = b.clone();
+        b.act(
+            move |c| async move {
+                let contact = c.lookup_username(username).await?;
+                c.start_dm(contact.account).await
+            },
+            move |_, conv| b2.select_conversation(conv.id.0, conv.title),
+        );
+    });
     on!(on_create_group, |b, name, members| b.act(
         move |c| async move {
             let name = if name.trim().is_empty() {
@@ -426,112 +523,75 @@ fn wire(ui: &AppWindow, b: &Bridge) {
             c.create_group(name, words(&members).into_iter().map(AccountId).collect())
                 .await
         },
-        |_, _| {},
+        |ui, _| close_overlay(ui),
     ));
 
-    // Communities and channels
-    on!(on_create_community, |b, name| b.act(
-        move |c| async move {
-            let name = if name.trim().is_empty() {
-                "New community".to_owned()
-            } else {
-                name
-            };
-            c.create_community(name).await
-        },
-        |_, _| {},
-    ));
-    on!(on_join_community, |b, invite| b.act(
-        move |c| async move { c.join_community(invite).await },
-        |_, _| {},
-    ));
-    on!(on_select_community, |b, id| b
-        .state(|st| st.set_selected_community(id.into())));
-    on!(on_select_channel, |b, id| {
-        b.state(|st| st.set_selected_channel(id.clone().into()));
-        b.load(
-            move |c| async move { c.channel_messages(ChannelId::new(id), None, 50).await },
-            |ui, list| {
-                ui.global::<AppState>()
-                    .set_channel_messages(model(list.iter().map(message_item)))
-            },
-            |st, g| st.set_channel_messages_gap(g),
-        );
-    });
-    on_raw!(on_create_channel, |b, community, name, kind, private| {
-        let (community, name) = (community.to_string(), name.to_string());
-        let kind = if kind == "Voice" {
-            ChannelKind::Voice
-        } else {
-            ChannelKind::Text
-        };
+    // Voice: a DM call from the chat header, or the open voice channel.
+    on_raw!(on_start_call, |b, video| {
+        let conv = b.state(|st| ConversationId::new(st.get_selected_conversation()));
         b.act(
-            move |c| async move {
-                c.create_channel(CommunityId::new(community), name, kind, private)
-                    .await
-            },
-            |_, _| {},
+            move |c| async move { c.start_call(conv, video).await },
+            set_call,
         );
     });
-    on!(on_send_channel_text, |b, channel, text| b.act(
-        move |c| async move { c.send_channel_text(ChannelId::new(channel), text).await },
-        |_, _| {},
-    ));
-
-    // Calls
-    on!(on_join_voice_channel, |b, channel| b.act(
-        move |c| async move { c.join_voice_channel(ChannelId::new(channel)).await },
-        set_call,
-    ));
-    on_raw!(on_set_muted, |b, call, muted| {
-        let call = call.to_string();
+    on!(on_join_voice, |b| {
+        let channel = b.state(|st| ChannelId::new(st.get_selected_channel()));
+        b.act(
+            move |c| async move { c.join_voice_channel(channel).await },
+            set_call,
+        );
+    });
+    on_raw!(on_set_muted, |b, muted| {
+        let call = b.state(|st| st.get_call_id().to_string());
+        if call.is_empty() {
+            // Not in a call: just remember the choice for the next one.
+            b.state(|st| st.set_muted(muted));
+            return;
+        }
         b.act(
             move |c| async move { c.set_muted(CallId::new(call), muted).await },
             move |ui, ()| ui.global::<AppState>().set_muted(muted),
         );
     });
-    on!(on_leave_call, |b, call| b.act(
-        move |c| async move { c.leave_call(CallId::new(call)).await },
-        |ui, ()| {
-            let st = ui.global::<AppState>();
-            st.set_call_id(SharedString::new());
-            st.set_call_status("Not in a call.".into());
-            st.set_muted(false);
-        },
-    ));
-
-    // Files
-    on!(on_send_file, |b, conv, path| b.act(
-        move |c| async move {
-            c.send_file(ConversationId::new(conv), PathBuf::from(path))
-                .await
-        },
-        |_, _| {},
-    ));
-    on!(on_pause_transfer, |b, id| b.fire(move |c| async move {
-        c.pause_transfer(TransferId::new(id)).await
-    }));
-    on!(on_resume_transfer, |b, id| b.fire(move |c| async move {
-        c.resume_transfer(TransferId::new(id)).await
-    }));
-
-    // Streaming
-    on!(on_start_stream, |b, channel, source, layer| b.act(
-        move |c| async move {
-            c.start_stream(
-                ChannelId::new(channel),
-                stream_source(&source),
-                layer_id(&layer),
-            )
-            .await
-        },
-        |ui, s| ui.global::<AppState>().set_live_stream_id(s.id.0.into()),
-    ));
-    on!(on_stop_stream, |b, id| b.fire(move |c| async move {
-        c.stop_stream(StreamId::new(id)).await
-    }));
-    on!(on_refresh_streams, |b, community| b
-        .refresh_streams(community, true));
+    on!(on_leave_call, |b| {
+        let call = b.state(|st| st.get_call_id().to_string());
+        b.act(
+            move |c| async move { c.leave_call(CallId::new(call)).await },
+            |ui, ()| {
+                let st = ui.global::<AppState>();
+                st.set_in_call(false);
+                st.set_call_id(SharedString::new());
+                st.set_call_status(SharedString::new());
+            },
+        );
+    });
+    on!(on_start_stream, |b, source, layer| {
+        // A DM call streams into its conversation; otherwise the open voice channel.
+        let channel = match b.target() {
+            Target::Dm(c) => ChannelId::new(c.0),
+            Target::Channel(ch) => ch,
+        };
+        b.act(
+            move |c| async move {
+                c.start_stream(channel, stream_source(&source), layer_id(&layer))
+                    .await
+            },
+            |ui, s| {
+                ui.global::<AppState>().set_live_stream_id(s.id.0.into());
+                close_overlay(ui);
+            },
+        );
+    });
+    on!(on_stop_stream, |b| {
+        let id = b.state(|st| st.get_live_stream_id().to_string());
+        b.act(
+            move |c| async move { c.stop_stream(StreamId::new(id)).await },
+            |ui, ()| {
+                ui.global::<AppState>()
+                    .set_live_stream_id(SharedString::new())
+            },
+        );
+    });
     on!(on_watch_stream, |b, id, layer| b.fire(
         move |c| async move {
             let layer = layer_id(&layer);
@@ -540,14 +600,73 @@ fn wire(ui: &AppWindow, b: &Bridge) {
         }
     ));
 
-    // Contacts and devices
-    on!(on_lookup_username, |b, username| b.act(
-        move |c| async move { c.lookup_username(username).await },
-        |_, _| {},
-    ));
+    // Communities
+    on!(on_create_community, |b, name| {
+        let b2 = b.clone();
+        b.act(
+            move |c| async move {
+                let name = if name.trim().is_empty() {
+                    "New community".to_owned()
+                } else {
+                    name
+                };
+                c.create_community(name).await
+            },
+            move |ui, _| {
+                close_overlay(ui);
+                b2.load_communities();
+            },
+        );
+    });
+    on!(on_join_community, |b, invite| {
+        let b2 = b.clone();
+        b.act(
+            move |c| async move { c.join_community(invite).await },
+            move |ui, _| {
+                close_overlay(ui);
+                b2.load_communities();
+            },
+        );
+    });
+    on_raw!(on_create_channel, |b, name, kind, private| {
+        let name = name.to_string();
+        let kind = if kind == "Voice" {
+            ChannelKind::Voice
+        } else {
+            ChannelKind::Text
+        };
+        let (community, community_name) = b.state(|st| {
+            (
+                st.get_selected_community().to_string(),
+                st.get_selected_community_name().to_string(),
+            )
+        });
+        let b2 = b.clone();
+        b.act(
+            move |c| async move {
+                c.create_channel(CommunityId::new(community), name, kind, private)
+                    .await
+            },
+            move |ui, ch| {
+                close_overlay(ui);
+                b2.open_community(ch.community.0, community_name);
+            },
+        );
+    });
+
+    // Friends
+    on!(on_lookup_username, |b, username| {
+        let b2 = b.clone();
+        b.act(
+            move |c| async move { c.lookup_username(username).await },
+            move |_, _| b2.open_friends(),
+        );
+    });
     on!(on_mark_verified, |b, id| b.fire(move |c| async move {
         c.mark_verified(AccountId::new(id)).await
     }));
+
+    // Settings
     on!(on_start_device_link, |b| b.act(
         |c| async move { c.start_device_link().await },
         |ui, code| ui.global::<AppState>().set_link_code(code.code.into()),
@@ -559,8 +678,6 @@ fn wire(ui: &AppWindow, b: &Bridge) {
     on!(on_revoke_device, |b, id| b.fire(move |c| async move {
         c.revoke_device(DeviceId::new(id)).await
     }));
-
-    // Settings
     on_raw!(on_save_settings, |b, previews, relay| {
         let server_url = b.state(|st| st.get_server_url().to_string());
         let settings = Settings {
@@ -575,24 +692,50 @@ fn wire(ui: &AppWindow, b: &Bridge) {
     });
     on!(on_set_server_url, |b, url| b
         .fire(move |c| async move { c.set_server_url(url).await }));
-    on!(on_set_username, |b, username| b.act(
-        move |c| async move {
-            let username = (!username.trim().is_empty()).then(|| username.trim().to_owned());
-            c.set_username(username).await
-        },
-        |_, _| {},
-    ));
+    on!(on_set_username, |b, username| {
+        let b2 = b.clone();
+        b.act(
+            move |c| async move {
+                let username = (!username.trim().is_empty()).then(|| username.trim().to_owned());
+                c.set_username(username).await
+            },
+            move |_, _| b2.load_profile(),
+        );
+    });
     on!(on_export_backup, |b, path| b.fire(move |c| async move {
         c.export_history_backup(PathBuf::from(path)).await
     }));
     on!(on_import_backup, |b, path| b.fire(move |c| async move {
         c.import_history_backup(PathBuf::from(path)).await
     }));
-    on!(on_lock, |b| b.fire(|c| async move { c.lock().await }));
+    on!(on_lock, |b| b.act(
+        |c| async move { c.lock().await },
+        |ui, ()| {
+            let st = ui.global::<AppState>();
+            st.set_overlay(SharedString::new());
+            st.set_view("onboarding".into());
+        },
+    ));
+}
+
+/// Numbers the recovery words so they're easy to copy down in order.
+fn phrase_text(words: &[String]) -> String {
+    words
+        .iter()
+        .enumerate()
+        .map(|(i, w)| format!("{:>2}. {w}", i + 1))
+        .collect::<Vec<_>>()
+        .join("   ")
 }
 
 fn set_call(ui: &AppWindow, call: CallInfo) {
     let st = ui.global::<AppState>();
+    st.set_in_call(true);
+    st.set_call_title(if st.get_mode() == "home" {
+        st.get_selected_conversation_title()
+    } else {
+        st.get_selected_channel_name()
+    });
     st.set_call_status(call_status(&call).into());
     st.set_call_id(call.id.0.into());
 }
@@ -623,21 +766,26 @@ fn main() -> Result<(), slint::PlatformError> {
     let st = ui.global::<AppState>();
     st.set_app_version(env!("CARGO_PKG_VERSION").into());
     st.set_core_version(bridge.core.version().into());
-    fill_features(&ui, &bridge.core);
     wire(&ui, &bridge);
 
-    // A device with an identity opens on conversations; everything else starts at Welcome.
-    let start = runtime
-        .block_on(bridge.core.identity_state())
-        .map_or("onboarding", |s| {
-            if s == IdentityState::None {
-                "onboarding"
-            } else {
-                "dms"
+    // A device with an identity goes straight to the app; otherwise start at Welcome.
+    let state = runtime.block_on(bridge.core.identity_state());
+    st.set_identity_text(
+        state
+            .as_ref()
+            .map_or("Identity status unavailable.", |s| identity_text(*s))
+            .into(),
+    );
+    match state {
+        Ok(IdentityState::None) => {}
+        Ok(_) => bridge.enter_app(),
+        Err(e) => {
+            if let Some(gap) = gap_for(&e) {
+                st.set_identity_text(SharedString::new());
+                st.set_identity_gap(gap);
             }
-        });
-    st.set_screen(start.into());
-    bridge.open_screen(start);
+        }
+    }
 
     ui.run()
 }

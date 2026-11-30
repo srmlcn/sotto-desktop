@@ -1,0 +1,70 @@
+import { ComboBox } from "std-widgets.slint";
+import { AppState, Backend } from "../state.slint";
+import { Btn, Card, Divider, Empty, GapBanner, IconBtn, Muted, Theme } from "../common.slint";
+
+// A voice channel: who's here, live streams to watch, and call controls.
+export component VoiceView inherits Rectangle {
+    background: Theme.rail;
+    VerticalLayout {
+        Rectangle {
+            height: 48px;
+            background: Theme.main;
+            HorizontalLayout {
+                padding-left: 16px;
+                spacing: 8px;
+                Text { text: AppState.channel-locked ? "🔒" : "🔊"; font-size: 16px; vertical-alignment: center; }
+                Text { text: AppState.selected-channel-name; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+                Muted { text: AppState.channel-topic; vertical-alignment: center; wrap: no-wrap; overflow: elide; horizontal-stretch: 1; }
+            }
+            Divider { y: parent.height - 1px; width: parent.width; }
+        }
+        // Stage
+        VerticalLayout {
+            vertical-stretch: 1;
+            padding: 24px;
+            spacing: 16px;
+            alignment: center;
+            if !AppState.in-call: VerticalLayout {
+                spacing: 6px;
+                Text { text: AppState.selected-channel-name; font-size: 24px; font-weight: 700; color: Theme.text; horizontal-alignment: center; }
+                Muted {
+                    text: AppState.channel-locked ? "Locked. Unlocks in " + AppState.channel-unlocks + ". You can still press Join to see where it stands." : "No one is here yet.";
+                    horizontal-alignment: center;
+                }
+            }
+            if AppState.in-call: Muted { text: AppState.call-status; horizontal-alignment: center; }
+            // Live streams in this channel; each viewer picks their own quality.
+            HorizontalLayout {
+                alignment: center;
+                Card {
+                    title: "Live in this channel";
+                    preferred-width: 520px;
+                    max-width: 520px;
+                    horizontal-stretch: 1;
+                    GapBanner { gap: AppState.streams-gap; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Muted { text: "Watch quality"; vertical-alignment: center; wrap: no-wrap; }
+                        quality := ComboBox { model: ["Auto (fits your bandwidth)", "720p 30 fps", "1080p 60 fps", "Source (up to 4K 60 fps)"]; horizontal-stretch: 1; }
+                    }
+                    for s in AppState.streams: HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: s.title; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                        Btn { text: "Watch"; kind: "primary"; clicked => { Backend.watch-stream(s.id, quality.current-value); } }
+                    }
+                    if AppState.streams.length == 0 && !AppState.streams-gap.shown: Empty { text: "Nobody is streaming."; }
+                }
+            }
+        }
+        // Controls
+        HorizontalLayout {
+            padding: 16px;
+            spacing: 10px;
+            alignment: center;
+            if !AppState.in-call: Btn { text: "Join voice"; kind: "primary"; clicked => { Backend.join-voice(); } }
+            if AppState.in-call: IconBtn { glyph: AppState.muted ? "🔇" : "🎙"; active: AppState.muted; clicked => { Backend.set-muted(!AppState.muted); } }
+            Btn { text: "Share screen"; clicked => { AppState.overlay = "go-live"; } }
+            if AppState.in-call: Btn { text: "Leave"; kind: "danger"; clicked => { Backend.leave-call(); } }
+        }
+    }
+}

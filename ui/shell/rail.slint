@@ -1,0 +1,81 @@
+import { AppState, Backend, ListItem } from "../state.slint";
+import { Theme } from "../common.slint";
+
+component RailButton inherits Rectangle {
+    in property <bool> selected;
+    in property <string> label;
+    in property <brush> fill: Theme.raised;
+    in property <brush> label-color: Theme.text;
+    in property <bool> dashed;
+    in property <bool> show-icon;
+    callback clicked();
+    width: 48px;
+    height: 48px;
+    // Selected or hovered items square off a little, like most chat apps.
+    border-radius: selected || touch.has-hover ? 16px : 24px;
+    background: selected ? Theme.accent : touch.has-hover ? Theme.accent.with-alpha(0.25) : fill;
+    border-width: dashed ? 1px : 0;
+    border-color: Theme.muted;
+    animate border-radius { duration: 120ms; }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    if root.show-icon: Image { source: @image-url("../../assets/icon.svg"); width: 40px; height: 40px; }
+    Text {
+        text: root.label;
+        font-size: 18px;
+        font-weight: 700;
+        color: root.selected ? Theme.accent-text : root.label-color;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    // Selection marker on the rail's edge.
+    Rectangle {
+        x: -12px;
+        width: 4px;
+        height: root.selected ? 36px : touch.has-hover ? 16px : 0;
+        y: (parent.height - self.height) / 2;
+        border-radius: 2px;
+        background: Theme.text;
+        animate height { duration: 120ms; }
+    }
+}
+
+export component Rail inherits Rectangle {
+    width: 72px;
+    background: Theme.rail;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        alignment: start;
+        Rectangle {
+            width: 48px;
+            height: 48px;
+            border-radius: AppState.mode == "home" ? 16px : 24px;
+            background: AppState.mode == "home" ? Theme.accent : Theme.raised;
+            Text {
+                text: "✉";
+                font-size: 20px;
+                color: AppState.mode == "home" ? Theme.accent-text : Theme.text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea { mouse-cursor: pointer; clicked => { Backend.open-home(); } }
+        }
+        Rectangle { height: 2px; width: 32px; x: 8px; background: Theme.line; }
+        for c in AppState.communities: RailButton {
+            label: c.id == "sotto" ? "" : c.initial;
+            show-icon: c.id == "sotto";
+            fill: Theme.avatar(c.title);
+            label-color: #ffffff;
+            selected: AppState.mode == "community" && AppState.selected-community == c.id;
+            clicked => { Backend.open-community(c.id, c.title); }
+        }
+        RailButton {
+            label: "+";
+            label-color: Theme.accent;
+            clicked => { AppState.overlay = "new-community"; }
+        }
+    }
+}
