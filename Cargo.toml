@@ -1,8 +1,8 @@
 [package]
 name = "sotto-desktop"
 description = "Sotto desktop app: a native Slint UI over sotto-core"
-# Not the release version: releases take theirs from the git tag (see RELEASING.md).
-version = "0.0.0"
+# The app's version. Release tags must match it (see RELEASING.md).
+version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
 license = "MIT"

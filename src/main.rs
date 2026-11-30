@@ -29,11 +29,7 @@ use convert::*;
 
 slint::include_modules!();
 
-/// The release version from the git tag, injected by the release workflow.
-const APP_VERSION: &str = match option_env!("SOTTO_VERSION") {
-    Some(v) => v,
-    None => "dev build",
-};
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Bridges UI callbacks to core calls. Cheap to clone into every callback.
 #[derive(Clone)]

@@ -2,7 +2,7 @@ name: Release
 
 # Pushing a tag like v0.0.1.0 builds Sotto for macOS, Windows and Linux and publishes
 # a GitHub Release. Pull requests that touch the release setup run the same builds as
-# a dry run (version v0.0.0.0) and publish nothing. See RELEASING.md.
+# a dry run and publish nothing. See RELEASING.md.
 on:
   push:
     tags: ["v*"]
@@ -25,7 +25,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
-      platform_version: ${{ steps.v.outputs.platform_version }}
       prerelease: ${{ steps.v.outputs.prerelease }}
       publish: ${{ steps.v.outputs.publish }}
     steps:
@@ -46,7 +45,9 @@ jobs:
             scripts/release-version.sh "$REF_NAME" >> "$GITHUB_OUTPUT"
             echo "publish=true" >> "$GITHUB_OUTPUT"
           else
-            scripts/release-version.sh v0.0.0.0 >> "$GITHUB_OUTPUT"
+            # Dry run: build whatever version Cargo.toml has.
+            v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+            scripts/release-version.sh "v$v" >> "$GITHUB_OUTPUT"
             echo "publish=false" >> "$GITHUB_OUTPUT"
           fi
           cat "$GITHUB_OUTPUT"
@@ -55,7 +56,7 @@ jobs:
     needs: version
     runs-on: ubuntu-22.04 # oldest supported runner, so the binary runs on older glibc
     env:
-      SOTTO_VERSION: ${{ needs.version.outputs.version }}
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - run: |
@@ -64,7 +65,7 @@ jobs:
       - run: cargo build --release --locked
       - name: Package
         run: |
-          name="sotto-$SOTTO_VERSION-linux-x86_64"
+          name="sotto-$VERSION-linux-x86_64"
           mkdir -p "dist/$name"
           cp target/release/sotto-desktop "dist/$name/"
           cp packaging/sotto.desktop "dist/$name/"
@@ -81,8 +82,7 @@ jobs:
     needs: version
     runs-on: macos-latest
     env:
-      SOTTO_VERSION: ${{ needs.version.outputs.version }}
-      PLATFORM_VERSION: ${{ needs.version.outputs.platform_version }}
+      VERSION: ${{ needs.version.outputs.version }}
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v4
@@ -99,13 +99,12 @@ jobs:
             target/aarch64-apple-darwin/release/sotto-desktop \
             target/x86_64-apple-darwin/release/sotto-desktop
           cp assets/icons/icon.icns "$app/Contents/Resources/"
-          sed -e "s/@VERSION@/$SOTTO_VERSION/" -e "s/@PLATFORM_VERSION@/$PLATFORM_VERSION/" \
-            packaging/Info.plist > "$app/Contents/Info.plist"
+          sed -e "s/@VERSION@/$VERSION/g" packaging/Info.plist > "$app/Contents/Info.plist"
           plutil -lint "$app/Contents/Info.plist"
           # Ad-hoc signature only; Developer ID signing and notarization come later.
           codesign --force --deep --sign - "$app"
           hdiutil create -volname Sotto -srcfolder "$app" -ov -format UDZO \
-            "dist/sotto-$SOTTO_VERSION-macos-universal.dmg"
+            "dist/sotto-$VERSION-macos-universal.dmg"
       - uses: actions/upload-artifact@v4
         with:
           name: macos
@@ -115,14 +114,14 @@ jobs:
     needs: version
     runs-on: windows-latest
     env:
-      SOTTO_VERSION: ${{ needs.version.outputs.version }}
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - run: cargo build --release --locked
       - name: Package
         shell: pwsh
         run: |
-          $name = "sotto-$env:SOTTO_VERSION-windows-x86_64"
+          $name = "sotto-$env:VERSION-windows-x86_64"
           New-Item -ItemType Directory -Force "dist/$name" | Out-Null
           Copy-Item target/release/sotto-desktop.exe "dist/$name/Sotto.exe"
           Copy-Item LICENSE, README.md "dist/$name/"
