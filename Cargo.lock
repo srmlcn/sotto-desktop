@@ -4611,6 +4611,7 @@ dependencies = [
 name = "sotto-desktop"
 version = "0.0.0"
 dependencies = [
+ "arboard",
  "slint",
  "slint-build",
  "sotto-core",

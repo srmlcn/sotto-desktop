@@ -11,6 +11,7 @@
 // Hide the console window on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod clipboard;
 mod convert;
 mod showcase;
 
@@ -42,6 +43,9 @@ struct Bridge {
     ui: slint::Weak<AppWindow>,
     /// Each DM's or group's text and voice channel, by conversation id.
     conversations: Arc<Mutex<HashMap<String, (ChannelId, ChannelId)>>>,
+    /// The new identity between creation and the check: its words (for Copy and for
+    /// checking what the user types) and the positions the core asks to confirm.
+    pending: Arc<Mutex<Option<NewIdentity>>>,
 }
 
 impl Bridge {
@@ -505,27 +509,61 @@ fn wire(ui: &AppWindow, b: &Bridge) {
         if pass != again {
             return b.alert(CoreError::invalid_input("the two passphrases don't match"));
         }
+        let pending = b.pending.clone();
         b.onboard(
             move |c| async move {
                 c.create_identity(DeviceProtection::Passphrase(pass.into()))
                     .await
             },
-            |ui, id| {
+            move |ui, id| {
                 let st = ui.global::<AppState>();
-                st.set_recovery_words(model(numbered_words(&id.recovery_phrase).into_iter()));
-                st.set_quiz_positions(model(id.confirm_positions.iter().map(|p| i32::from(*p))));
+                st.set_recovery_phrase(display_phrase(&id.recovery_phrase).into());
+                st.set_phrase_copied(false);
                 st.set_onboarding_step("phrase".into());
+                *pending.lock().expect("pending lock") = Some(id);
             },
         );
     });
-    on!(on_confirm_phrase, |b, w1, w2, w3| {
+    on!(on_copy_phrase, |b| {
+        let text = b
+            .pending
+            .lock()
+            .expect("pending lock")
+            .as_ref()
+            .map(|id| display_phrase(&id.recovery_phrase));
+        let Some(text) = text else { return };
+        match clipboard::copy_then_clear(text, clipboard::CLEAR_AFTER) {
+            Ok(()) => b.state(|st| st.set_phrase_copied(true)),
+            Err(e) => b.alert(CoreError::invalid_input(format!(
+                "couldn't copy to the clipboard ({e}); write the words down instead"
+            ))),
+        }
+    });
+    on!(on_confirm_phrase, |b, typed| {
+        // Check the whole phrase here, then hand the core the words it asked to confirm.
+        let answers = {
+            let pending = b.pending.lock().expect("pending lock");
+            let Some(id) = pending.as_ref() else {
+                return b.alert(CoreError::invalid_state(
+                    "there is no new account waiting to be confirmed",
+                ));
+            };
+            if let Err(msg) = check_phrase(&typed, &id.recovery_phrase) {
+                return b.alert(CoreError::invalid_input(msg));
+            }
+            id.confirm_positions
+                .iter()
+                .map(|p| id.recovery_phrase[usize::from(*p) - 1].clone())
+                .collect::<Vec<_>>()
+        };
         let b2 = b.clone();
         b.onboard(
-            move |c| async move { c.confirm_recovery_phrase(vec![w1, w2, w3]).await },
+            move |c| async move { c.confirm_recovery_phrase(answers).await },
             move |ui, ()| {
+                *b2.pending.lock().expect("pending lock") = None;
                 let st = ui.global::<AppState>();
-                st.set_recovery_words(model(std::iter::empty()));
-                st.set_quiz_positions(model(std::iter::empty()));
+                st.set_recovery_phrase(SharedString::new());
+                st.set_phrase_copied(false);
                 st.set_has_identity(true);
                 b2.enter_app();
             },
@@ -972,6 +1010,7 @@ fn main() -> Result<(), slint::PlatformError> {
         rt: runtime.handle().clone(),
         ui: ui.as_weak(),
         conversations: Arc::default(),
+        pending: Arc::default(),
     };
 
     let st = ui.global::<AppState>();

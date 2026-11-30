@@ -1,3 +1,5 @@
+// Bundled so phrases, IDs and safety numbers are monospaced on every platform.
+import "../assets/fonts/DejaVuSansMono.ttf";
 import { AppState, Alert, Backend } from "state.slint";
 import { Btn, Muted, Theme } from "common.slint";
 import { Onboarding } from "onboarding.slint";
@@ -33,7 +35,7 @@ component AlertDialog inherits Rectangle {
             }
             Text { text: Alert.title; font-size: 18px; font-weight: 700; wrap: word-wrap; color: Theme.text; }
             Text { text: Alert.body; wrap: word-wrap; color: Theme.text; }
-            if Alert.operation != "": Muted { text: "Call: " + Alert.operation; font-family: "monospace"; font-size: 12px; }
+            if Alert.operation != "": Muted { text: "Call: " + Alert.operation; font-family: "DejaVu Sans Mono"; font-size: 12px; }
             HorizontalLayout {
                 padding-top: 8px;
                 spacing: 8px;

@@ -63,13 +63,38 @@ pub fn words(s: &str) -> Vec<String> {
     s.split_whitespace().map(str::to_owned).collect()
 }
 
-/// The recovery words numbered for writing down ("1. word"), in order.
-pub fn numbered_words(words: &[String]) -> Vec<SharedString> {
+/// The recovery phrase as shown and copied: uppercase words separated by single spaces.
+pub fn display_phrase(words: &[String]) -> String {
     words
         .iter()
-        .enumerate()
-        .map(|(i, w)| format!("{}. {w}", i + 1).into())
-        .collect()
+        .map(|w| w.to_uppercase())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Checks a typed or pasted phrase against the real one, ignoring case and any spacing
+/// (spaces, tabs, line breaks). The error says where it first differs, so the user can
+/// find a typo, and never repeats a word.
+pub fn check_phrase(typed: &str, expected: &[String]) -> Result<(), String> {
+    let typed: Vec<String> = typed.split_whitespace().map(str::to_lowercase).collect();
+    if typed.is_empty() {
+        return Err("type or paste your recovery phrase".to_owned());
+    }
+    if let Some(i) = typed
+        .iter()
+        .zip(expected)
+        .position(|(t, e)| !t.eq_ignore_ascii_case(e))
+    {
+        return Err(format!("word {} doesn't match your recovery phrase", i + 1));
+    }
+    if typed.len() != expected.len() {
+        return Err(format!(
+            "your recovery phrase has {} words; this has {}",
+            expected.len(),
+            typed.len()
+        ));
+    }
+    Ok(())
 }
 
 /// First letter or digit of a name, uppercased, for avatars.
@@ -264,13 +289,37 @@ mod tests {
     use super::*;
     use sotto_core::Feature;
 
+    fn phrase() -> Vec<String> {
+        (1..=24).map(|i| format!("word{i}")).collect()
+    }
+
     #[test]
-    fn recovery_words_are_numbered_in_order() {
-        let words: Vec<String> = (1..=24).map(|i| format!("w{i}")).collect();
-        let n = numbered_words(&words);
-        assert_eq!(n.len(), 24);
-        assert_eq!(n[0].as_str(), "1. w1");
-        assert_eq!(n[23].as_str(), "24. w24");
+    fn phrase_is_shown_uppercase_without_numbers() {
+        let shown = display_phrase(&phrase());
+        assert!(shown.starts_with("WORD1 WORD2 "));
+        assert!(shown.ends_with(" WORD24"));
+        assert_eq!(shown.split(' ').count(), 24);
+    }
+
+    #[test]
+    fn check_accepts_the_copied_text_and_messy_typing() {
+        let p = phrase();
+        assert_eq!(check_phrase(&display_phrase(&p), &p), Ok(()));
+        let messy = format!("  {}\n", p.join("  \t ").to_lowercase());
+        assert_eq!(check_phrase(&messy, &p), Ok(()));
+    }
+
+    #[test]
+    fn check_points_at_the_first_problem_without_echoing_words() {
+        let p = phrase();
+        let mut typed = p.clone();
+        typed[6] = "nope".into();
+        let err = check_phrase(&typed.join(" "), &p).unwrap_err();
+        assert_eq!(err, "word 7 doesn't match your recovery phrase");
+        assert!(check_phrase(&p[..23].join(" "), &p)
+            .unwrap_err()
+            .contains("has 24 words; this has 23"));
+        assert!(check_phrase("", &p).is_err());
     }
 
     #[test]
