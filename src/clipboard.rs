@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 /// How long the phrase may sit on the clipboard before Sotto clears it.
-pub const CLEAR_AFTER: Duration = Duration::from_secs(60);
+pub const CLEAR_AFTER: Duration = Duration::from_secs(120);
 
 /// The text Sotto last put on the clipboard. Holding the `Clipboard` keeps the copy
 /// available on X11 and Wayland, where the copying app has to serve it.

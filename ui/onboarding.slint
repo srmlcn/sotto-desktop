@@ -95,7 +95,7 @@ component Phrase inherits VerticalLayout {
         Btn { text: AppState.phrase-copied ? "Copied" : "Copy"; clicked => { Backend.copy-phrase(); } }
     }
     if AppState.phrase-copied: Muted {
-        text: "Your clipboard will be cleared in 60 seconds if it still holds the phrase.";
+        text: "Your clipboard will be cleared in 2 minutes if it still holds the phrase.";
         font-size: 12px;
         horizontal-alignment: center;
     }

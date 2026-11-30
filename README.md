@@ -11,7 +11,7 @@ Accounts are real. There is no sign-up form, phone number or email: your account
 key pair made on your computer.
 
 - **Create**: pick a passphrase for this device, save the 24-word recovery phrase (shown
-  in uppercase; Copy puts it on the clipboard and clears it after 60 seconds if it's
+  in uppercase; Copy puts it on the clipboard and clears it after 2 minutes if it's
   still there), then type or paste the whole phrase back. Case and spacing don't
   matter. Nothing is saved until it matches.
 - **Unlock**: the app opens locked and asks for the passphrase. Settings → My account has
