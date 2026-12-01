@@ -85,7 +85,7 @@ pub const CHANNELS: &[ShowChannel] = &[
         voice: false,
         topic: "Private one-to-one chat",
         feature: Some(Feature::DirectMessages),
-        pitch: "Message anyone with just their username. Every DM is its own encrypted group, with no one in between, including us.",
+        pitch: "Message anyone, privately. Every DM is its own encrypted group, with no one in between, including us.",
         demo: Some(Demo::SendText),
     },
     ShowChannel {
@@ -136,6 +136,7 @@ fn post(body: impl Into<String>, tag: &str, tag_status: &str) -> ChatMessage {
         tag: tag.into(),
         tag_status: tag_status.into(),
         official: true,
+        ..Default::default()
     }
 }
 
@@ -338,6 +339,7 @@ fn preview(ch: &ShowChannel) -> Vec<ChatMessage> {
     let body = match f.status {
         FeatureStatus::NotStarted => "Still being designed. Press \"Try it anyway\" to see what the app does today.",
         FeatureStatus::Stub => "Not live yet, but the app is already built for it. Press \"Try it anyway\" to make the real call and see the answer.",
+        _ if f.id == Feature::DirectMessages => "It's live. Go Home (top of the rail) and paste a friend's account ID into \"Find or start a conversation\". Yours is in Settings → My account, with a Copy button. Usernames arrive with the public key log.",
         _ => "It's live. Try it in any community.",
     };
     out.push(post(body, tag, key));
@@ -363,11 +365,17 @@ mod tests {
     }
 
     #[test]
-    fn milestone_one_has_shipped_and_unbuilt_features_are_locked() {
+    fn live_features_unlock_their_channels() {
         let features = all_features();
+        // Milestone 2 still waits on hardware keystores, so "shipped" counts to 1.
         assert_eq!(shipped_milestone(&features), 1);
         let dm = channel("sotto/direct-messages").unwrap();
-        assert_eq!(dm.locked_until().as_deref(), Some("milestone 3"));
+        assert!(dm.locked_until().is_none(), "DMs are live in milestone 3");
+        assert!(messages(dm, &features)
+            .iter()
+            .any(|m| m.body.contains("account ID")));
+        let groups = channel("sotto/groups").unwrap();
+        assert_eq!(groups.locked_until().as_deref(), Some("milestone 5"));
         assert!(channel("sotto/welcome").unwrap().locked_until().is_none());
     }
 

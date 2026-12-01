@@ -10,7 +10,7 @@ repository = "https://github.com/srmlcn/sotto-desktop"
 
 [dependencies]
 # Pinned to a commit so desktop builds are reproducible. Bump deliberately.
-sotto-core = { git = "https://github.com/srmlcn/sotto-core", rev = "f44a30307274da5f65f3202c839a6ed646f8eea8" }
+sotto-core = { git = "https://github.com/srmlcn/sotto-core", rev = "e7dabb9b60500e88102b29a8194afb5ac04ed8da" }
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 slint = "1.19"
 tokio = { version = "1", features = ["rt-multi-thread"] }

@@ -5,7 +5,51 @@ The Sotto desktop app: a native [Slint](https://slint.dev) UI over
 webview and no JavaScript toolchain. Sotto is end-to-end encrypted chat whose promise is
 "we run the servers and we provably can't read anything."
 
-## Status: milestone 2 (identity)
+## Status: milestone 3 (encrypted DMs)
+
+Direct messages are real: end-to-end encrypted with MLS, carried over QUIC by a
+[`sotto-server`](https://github.com/srmlcn/sotto-server) you run locally, and kept on
+your computer in an encrypted database.
+
+- **Start a DM**: go Home (top of the rail) and paste a friend's account ID into "Find
+  or start a conversation". Your own ID is in Settings → My account, with a Copy button.
+  Usernames arrive with the public key log (milestone 4).
+- **Delivery status** under each of your messages: **Sent** (the server has it),
+  **Delivered** (their device decrypted it and sent back an encrypted receipt), or
+  **Not delivered** with a **Retry** button (the server couldn't be reached, or no
+  receipt came within 30 days).
+- The user panel shows whether you're **Online** or offline.
+- The server never sees text: its debug view shows only ciphertext, with no sender.
+
+![Alice's side](docs/dm-alice.png)
+![Bob's side](docs/dm-bob.png)
+![The server's debug view: one queued message, ciphertext only](docs/server-debug-view.png)
+
+### Try it with two accounts on one computer
+
+```sh
+# 1. The server (from a sotto-server checkout)
+cargo run --release -p sotto-server -- --debug-view
+
+# 2. Two copies of the app, each with its own data
+SOTTO_DATA_DIR=/tmp/sotto-alice cargo run --release
+SOTTO_DATA_DIR=/tmp/sotto-bob   cargo run --release
+```
+
+Create an account in each window, copy one account ID into the other window's
+"Find or start a conversation", and send a message. Open
+<http://127.0.0.1:8787/debug> to see what the server holds; quit the recipient's
+window first to watch a message wait there.
+
+The app talks to `sotto://127.0.0.1:8787` by default, over QUIC, which is always
+encrypted (TLS 1.3). A server on this machine is trusted the first time and pinned from
+then on; if its key changes (say you deleted `sotto-server-data/`), the app refuses it
+and shows the new pin. Settings → Server changes the address. For a server elsewhere,
+add its pin (printed at server startup): `sotto://host:8787#<pin>`.
+
+![A server whose key changed is refused](docs/server-key-changed.png)
+
+## Milestone 2: identity
 
 Accounts are real. There is no sign-up form, phone number or email: your account is a
 key pair made on your computer.

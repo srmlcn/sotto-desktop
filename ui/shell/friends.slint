@@ -21,7 +21,7 @@ export component FriendsView inherits Rectangle {
             spacing: 10px;
             alignment: start;
             Text { text: "Add a friend"; font-size: 16px; font-weight: 700; color: Theme.text; }
-            Muted { text: "Look someone up by username. Their key comes with a proof from the public key log, so nobody can hand you a fake key for them."; }
+            Muted { text: "Look someone up by username. Their key comes with a proof from the public key log, so nobody can hand you a fake key for them. Usernames arrive with that log; until then, paste a friend's account ID into \"Find or start a conversation\" to message them."; wrap: word-wrap; }
             HorizontalLayout {
                 spacing: 8px;
                 username := LineEdit { placeholder-text: "Username"; accepted => { Backend.lookup-username(self.text); } }

@@ -65,3 +65,54 @@ Builds are unsigned (macOS gets an ad-hoc signature only). That means:
 
 Once those exist, add them as repository secrets and the workflow can sign and
 notarize. A Windows `.msi` installer and a Linux AppImage can come at the same time.
+
+## Server key pins
+
+The app trusts Sotto's hosted delivery server by its key, not by a certificate
+authority. Each release carries exactly two pins in `PRODUCTION_PINS` (sotto-core,
+`crates/core/src/net.rs`), next to `PRODUCTION_HOST`:
+
+- the **live** key, which the server runs with, and
+- the **backup** key, which stays offline on a flash drive and is never copied to a
+  server, CI or cloud storage.
+
+The app refuses the hosted server if it shows any other key. Both placeholders are
+empty until hosting exists.
+
+### Making the keys (once)
+
+On your own machine (not a server, not CI, not a cloud session):
+
+```sh
+sotto-server keygen --out live-key
+sotto-server keygen --out backup-key
+```
+
+Each prints a pin. Then:
+
+1. Copy `live-key/tls-key.pem` into the server's `--data-dir`.
+2. Move `backup-key/` to the flash drive and delete it from the machine. Keep the
+   drive somewhere safe; a second copy in another place is a good idea.
+3. Put both pins in `PRODUCTION_PINS` and the host in `PRODUCTION_HOST`, and release.
+
+The pins are public; only the `tls-key.pem` files are secret.
+
+### Rotating (live key lost, leaked, or due for replacement)
+
+1. Put the backup's `tls-key.pem` on the server and restart it. Every released app
+   already trusts it, so nobody is locked out.
+2. On your own machine, make a new backup: `sotto-server keygen --out backup-key-2`,
+   and move it to the flash drive.
+3. Change `PRODUCTION_PINS` to the old backup (now live) and the new backup. Drop
+   the retired key's pin. Release.
+4. Apps older than that release still trust the new live key, but not the new
+   backup. Before the next rotation, make sure people have updated, or ship the next
+   rotation's backup pin early.
+
+If the live key leaked, do steps 1 to 3 the same day: an attacker with the old key
+can impersonate the server until the release that drops its pin is installed. That
+still never exposes messages (they're end-to-end encrypted with MLS); it exposes the
+metadata the server would see.
+
+If both keys are lost, every installed app refuses the server until people install a
+release with new pins. That's the reason the backup lives offline.

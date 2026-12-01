@@ -47,6 +47,12 @@ component Account inherits VerticalLayout {
         FieldLabel { text: "ACCOUNT ID"; }
         Muted { text: "Your public key. It's what your account is; there's nothing else behind it."; font-size: 12px; }
         Text { text: AppState.account-id; font-family: "DejaVu Sans Mono"; color: Theme.text; wrap: word-wrap; font-size: 12px; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            Btn { text: AppState.account-id-copied ? "Copied" : "Copy"; clicked => { Backend.copy-account-id(); } }
+            Muted { text: "Send it to a friend: they paste it into \"Find or start a conversation\" to message you."; font-size: 12px; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
+        }
     }
     FieldLabel { text: "USERNAME (OPTIONAL)"; }
     Muted { text: "Lets people find you. It's published to the public key log so nobody can swap your key."; font-size: 12px; }
@@ -135,11 +141,16 @@ component Server inherits VerticalLayout {
     spacing: 14px;
     Heading { text: "Server"; }
     Muted { text: "Sotto runs servers that can't read your messages. You can also point the app at your own."; }
-    FieldLabel { text: "SERVER URL"; }
+    FieldLabel { text: "SERVER ADDRESS"; }
     HorizontalLayout {
         spacing: 8px;
-        url := LineEdit { text: AppState.server-url; placeholder-text: "https://"; }
+        url := LineEdit { text: AppState.server-url; placeholder-text: "sotto://host:8787"; }
         Btn { text: "Use this server"; kind: "primary"; clicked => { Backend.set-server-url(url.text); } }
+    }
+    Muted {
+        text: "Connections are always encrypted. A server on this computer is trusted the first time you connect. For one elsewhere, add its key pin (shown when the server starts): sotto://host:8787#pin";
+        font-size: 12px;
+        wrap: word-wrap;
     }
 }
 

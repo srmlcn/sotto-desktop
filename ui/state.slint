@@ -23,6 +23,8 @@ export struct ListItem {
 
 // One message in a chat. Messages from the built-in Sotto community carry a tag pill.
 export struct ChatMessage {
+    // Message id (DMs), for Retry.
+    id: string,
     author: string,
     initial: string,
     time: string,
@@ -33,6 +35,8 @@ export struct ChatMessage {
     tag-status: string,
     // Bot / system author styling.
     official: bool,
+    // Your message wasn't delivered: show Retry.
+    retry: bool,
 }
 
 export global AppState {
@@ -108,10 +112,19 @@ export global AppState {
     // The phrase was copied to the clipboard (shows the auto-clear note).
     in property <bool> phrase-copied;
 
+    // Under your name in the user panel: "Online", "Offline: ...", "Connecting…", or
+    // "Offline preview" when looking around without an account.
+    in property <string> connection-status: "Offline preview";
+
     // Settings overlay
     in property <string> profile-name: "Guest";
     // The account's public key (its ID), shown in settings.
     in property <string> account-id;
+    in property <bool> account-id-copied;
+    // The last "server not trusted" problem already shown, so it alerts only once.
+    in-out property <string> trust-alert-shown;
+    // The message being typed. Cleared by the app once a send is accepted.
+    in-out property <string> composer-text;
     in property <string> profile-initial: "?";
     in property <string> safety-number;
     in property <Gap> profile-gap;
@@ -157,6 +170,8 @@ export global Backend {
 
     // Chat (the open DM or text channel)
     callback send-message(string);
+    // Sends a message that wasn't delivered again (by message id).
+    callback retry-message(string);
     // "Try it" in a locked built-in channel: calls the real feature so the gap shows.
     callback try-locked();
     callback attach-file(string);
@@ -189,6 +204,7 @@ export global Backend {
     callback save-settings(bool, bool);
     callback set-server-url(string);
     callback set-username(string);
+    callback copy-account-id();
     callback export-backup(string);
     callback import-backup(string);
     callback lock();
