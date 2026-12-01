@@ -260,7 +260,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -1536,7 +1536,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4927,7 +4927,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5285,7 +5285,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5854,7 +5854,7 @@ dependencies = [
 [[package]]
 name = "sotto-core"
 version = "0.1.0"
-source = "git+https://github.com/srmlcn/sotto-core?rev=76c9aed0e3c62e5cf041601a60ca5e2c3fa309be#76c9aed0e3c62e5cf041601a60ca5e2c3fa309be"
+source = "git+https://github.com/srmlcn/sotto-core?rev=8d5026e#8d5026e2f04ec320aae2d63b03d5617dc06ed80c"
 dependencies = [
  "base64 0.22.1",
  "data-encoding",
@@ -5883,7 +5883,7 @@ dependencies = [
 [[package]]
 name = "sotto-identity"
 version = "0.1.0"
-source = "git+https://github.com/srmlcn/sotto-core?rev=76c9aed0e3c62e5cf041601a60ca5e2c3fa309be#76c9aed0e3c62e5cf041601a60ca5e2c3fa309be"
+source = "git+https://github.com/srmlcn/sotto-core?rev=8d5026e#8d5026e2f04ec320aae2d63b03d5617dc06ed80c"
 dependencies = [
  "argon2",
  "bip39",
@@ -5903,7 +5903,7 @@ dependencies = [
 [[package]]
 name = "sotto-mls"
 version = "0.1.0"
-source = "git+https://github.com/srmlcn/sotto-core?rev=76c9aed0e3c62e5cf041601a60ca5e2c3fa309be#76c9aed0e3c62e5cf041601a60ca5e2c3fa309be"
+source = "git+https://github.com/srmlcn/sotto-core?rev=8d5026e#8d5026e2f04ec320aae2d63b03d5617dc06ed80c"
 dependencies = [
  "openmls",
  "openmls_memory_storage",
@@ -6121,7 +6121,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -7088,7 +7088,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
