@@ -260,7 +260,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -1536,7 +1536,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4823,7 +4823,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5143,7 +5143,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5694,7 +5694,7 @@ dependencies = [
 [[package]]
 name = "sotto-core"
 version = "0.1.0"
-source = "git+https://github.com/srmlcn/sotto-core?rev=85acdf0#85acdf0364aec10906b3831250a74ac7234f081b"
+source = "git+https://github.com/srmlcn/sotto-core?rev=e7dabb9b60500e88102b29a8194afb5ac04ed8da#e7dabb9b60500e88102b29a8194afb5ac04ed8da"
 dependencies = [
  "base64 0.22.1",
  "data-encoding",
@@ -5727,7 +5727,7 @@ dependencies = [
 [[package]]
 name = "sotto-identity"
 version = "0.1.0"
-source = "git+https://github.com/srmlcn/sotto-core?rev=85acdf0#85acdf0364aec10906b3831250a74ac7234f081b"
+source = "git+https://github.com/srmlcn/sotto-core?rev=e7dabb9b60500e88102b29a8194afb5ac04ed8da#e7dabb9b60500e88102b29a8194afb5ac04ed8da"
 dependencies = [
  "argon2",
  "bip39",
@@ -5747,7 +5747,7 @@ dependencies = [
 [[package]]
 name = "sotto-mls"
 version = "0.1.0"
-source = "git+https://github.com/srmlcn/sotto-core?rev=85acdf0#85acdf0364aec10906b3831250a74ac7234f081b"
+source = "git+https://github.com/srmlcn/sotto-core?rev=e7dabb9b60500e88102b29a8194afb5ac04ed8da#e7dabb9b60500e88102b29a8194afb5ac04ed8da"
 dependencies = [
  "openmls",
  "openmls_memory_storage",
@@ -5956,7 +5956,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
