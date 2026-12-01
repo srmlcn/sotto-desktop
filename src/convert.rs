@@ -135,25 +135,57 @@ pub fn conversation_item(c: &ConversationSummary) -> ListItem {
     )
 }
 
-/// A message from the core as a chat row. Times are shown as UTC hours and minutes
-/// until the local store (milestone 2) brings real timestamps and time zones.
-pub fn chat_message(m: &Message) -> ChatMessage {
+/// A message from the core as a chat row. `me` is this account's ID, so its own
+/// messages say "You" and show their delivery status. Times are UTC hours and minutes
+/// for now.
+pub fn chat_message(m: &Message, me: &str) -> ChatMessage {
     let body = match &m.body {
         MessageBody::Text { text } | MessageBody::System { text } => text.clone(),
         MessageBody::File { name, size, .. } => format!("📎 {name} ({})", human_size(*size)),
     };
-    let author = m
-        .sender
-        .as_ref()
-        .map_or_else(|| "Sotto".to_owned(), |a| a.0.clone());
+    let author = match &m.sender {
+        None => "Sotto".to_owned(),
+        Some(a) if !me.is_empty() && a.as_str() == me => "You".to_owned(),
+        Some(a) => sotto_core::short_account(a),
+    };
+    let (tag, tag_status) = match m.delivery {
+        None => ("", ""),
+        Some(DeliveryStatus::Sent) => ("Sent", ""),
+        Some(DeliveryStatus::Delivered) => ("Delivered", "working"),
+        Some(DeliveryStatus::Failed) => ("Not delivered", "fail"),
+    };
     let mins = m.sent_at_ms / 60_000;
     ChatMessage {
+        id: m.id.0.clone().into(),
         initial: initial(&author).into(),
         official: m.sender.is_none(),
         author: author.into(),
         time: format!("{:02}:{:02}", (mins / 60) % 24, mins % 60).into(),
         body: body.into(),
-        ..Default::default()
+        tag: tag.into(),
+        tag_status: tag_status.into(),
+        retry: m.delivery == Some(DeliveryStatus::Failed),
+    }
+}
+
+/// Whether what someone typed in "Find or start a conversation" is an account ID
+/// rather than a username: 52 base32 characters.
+pub fn looks_like_account_id(s: &str) -> bool {
+    let s = s.trim();
+    s.len() == 52
+        && s.chars()
+            .all(|c| c.is_ascii_alphabetic() || ('2'..='7').contains(&c))
+}
+
+/// The status line under your name.
+pub fn connection_text(connected: bool, detail: Option<&str>) -> String {
+    if connected {
+        "Online".to_owned()
+    } else {
+        match detail {
+            Some(d) if d.contains("can't reach") => "Offline: can't reach the server".to_owned(),
+            _ => "Offline".to_owned(),
+        }
     }
 }
 
@@ -238,6 +270,7 @@ pub fn trust_message(t: &TrustCheck) -> ChatMessage {
         tag: tag.into(),
         tag_status: status.into(),
         official: true,
+        ..Default::default()
     }
 }
 
@@ -351,6 +384,45 @@ mod tests {
         assert_eq!(gap.feature, "Direct messages");
         assert_eq!(gap.milestone, "milestone 3");
         assert!(gap_for(&CoreError::invalid_input("x")).is_none());
+    }
+
+    #[test]
+    fn own_messages_say_you_and_show_delivery() {
+        let me = "a".repeat(52);
+        let them = AccountId::new("b".repeat(52));
+        let mut m = Message {
+            id: MessageId::new("m1"),
+            conversation: ConversationId::new("dm:x"),
+            sender: Some(AccountId::new(me.clone())),
+            sent_at_ms: 90 * 60_000,
+            body: MessageBody::Text { text: "hi".into() },
+            delivery: Some(DeliveryStatus::Delivered),
+        };
+        let row = chat_message(&m, &me);
+        assert_eq!(
+            (row.author.as_str(), row.tag.as_str(), row.retry),
+            ("You", "Delivered", false)
+        );
+        assert_eq!(row.time, "01:30");
+        m.delivery = Some(DeliveryStatus::Failed);
+        assert!(chat_message(&m, &me).retry);
+        m.sender = Some(them);
+        m.delivery = None;
+        let row = chat_message(&m, &me);
+        assert_eq!(row.author, "bbbbbbbbbbbb…");
+        assert_eq!(row.tag, "");
+    }
+
+    #[test]
+    fn account_ids_are_told_apart_from_usernames() {
+        assert!(looks_like_account_id(&format!(" {} ", "ab2c".repeat(13))));
+        assert!(!looks_like_account_id("spencer"));
+        assert!(!looks_like_account_id(&"a1".repeat(26)));
+        assert_eq!(connection_text(true, None), "Online");
+        assert_eq!(
+            connection_text(false, Some("network error: can't reach the server")),
+            "Offline: can't reach the server"
+        );
     }
 
     #[test]

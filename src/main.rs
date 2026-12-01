@@ -147,6 +147,13 @@ impl Bridge {
 
     fn open_home(&self) {
         self.state(|st| st.set_mode("home".into()));
+        self.load_conversations();
+        if self.state(|st| st.get_home_tab() == "friends") {
+            self.open_friends();
+        }
+    }
+
+    fn load_conversations(&self) {
         let b = self.clone();
         self.load(
             |c| async move { c.conversations().await },
@@ -159,9 +166,53 @@ impl Bridge {
             },
             |st, g| st.set_conversations_gap(g),
         );
-        if self.state(|st| st.get_home_tab() == "friends") {
-            self.open_friends();
+    }
+
+    fn load_conversations_if_home(&self) {
+        if self.state(|st| st.get_view() == "app" && st.get_mode() == "home") {
+            self.load_conversations();
         }
+    }
+
+    /// Reloads the open DM's messages (which also marks it read).
+    fn load_dm_messages(&self) {
+        let (id, me) = self.state(|st| {
+            (
+                st.get_selected_conversation().to_string(),
+                st.get_account_id().to_string(),
+            )
+        });
+        if id.is_empty() {
+            return;
+        }
+        self.load(
+            move |c| async move { c.messages(ConversationId::new(id), None, 200).await },
+            move |ui, list| {
+                ui.global::<AppState>()
+                    .set_messages(model(list.iter().map(|m| chat_message(m, &me))))
+            },
+            |st, g| st.set_messages_gap(g),
+        );
+    }
+
+    /// Something changed in messaging: refresh the DM list, and the open DM if it's
+    /// the one that changed.
+    fn on_messaging_event(&self, conversation: Option<&ConversationId>) {
+        let (home, open) = self.state(|st| {
+            (
+                st.get_view() == "app" && st.get_mode() == "home",
+                (st.get_home_tab() == "dm").then(|| st.get_selected_conversation().to_string()),
+            )
+        });
+        if !home {
+            return;
+        }
+        if let Some(open) = open {
+            if conversation.is_none_or(|c| c.as_str() == open) {
+                self.load_dm_messages();
+            }
+        }
+        self.load_conversations();
     }
 
     fn open_friends(&self) {
@@ -285,11 +336,12 @@ impl Bridge {
             st.set_messages(model(std::iter::empty()));
         });
         if kind == "text" {
+            let me = self.state(|st| st.get_account_id().to_string());
             self.load(
                 move |c| async move { c.channel_messages(ChannelId::new(id), None, 50).await },
-                |ui, list| {
+                move |ui, list| {
                     ui.global::<AppState>()
-                        .set_messages(model(list.iter().map(chat_message)))
+                        .set_messages(model(list.iter().map(|m| chat_message(m, &me))))
                 },
                 |st, g| st.set_messages_gap(g),
             );
@@ -334,14 +386,9 @@ impl Bridge {
             st.set_channel_locked(false);
             st.set_messages(model(std::iter::empty()));
         });
-        self.load(
-            move |c| async move { c.messages(ConversationId::new(id), None, 50).await },
-            |ui, list| {
-                ui.global::<AppState>()
-                    .set_messages(model(list.iter().map(chat_message)))
-            },
-            |st, g| st.set_messages_gap(g),
-        );
+        self.load_dm_messages();
+        // Opening it marks it read.
+        self.load_conversations();
     }
 
     fn open_settings(&self, section: String) {
@@ -397,7 +444,14 @@ impl Bridge {
 
     /// Opens the app shell on the Sotto community's #welcome.
     fn enter_app(&self) {
-        self.state(|st| st.set_view("app".into()));
+        self.state(|st| {
+            st.set_view("app".into());
+            // The core may already have reported the connection while unlocking; only
+            // fill in the placeholder if it hasn't.
+            if st.get_has_identity() && st.get_connection_status() == "Offline preview" {
+                st.set_connection_status("Connecting…".into());
+            }
+        });
         self.load_profile();
         self.load_communities();
         self.open_community(
@@ -459,6 +513,13 @@ fn show_alert(ui: &AppWindow, err: &CoreError) {
             alert.set_eyebrow("NOT RIGHT NOW".into());
             alert.set_title("That can't happen yet".into());
             alert.set_body(sentence(message).into());
+            alert.set_operation(SharedString::new());
+        }
+        CoreError::Network { message } => {
+            alert.set_not_implemented(false);
+            alert.set_eyebrow("CAN'T REACH THE SERVER".into());
+            alert.set_title("Sotto is offline".into());
+            alert.set_body(format!("{} Check the server address in Settings → Server, and that the server is running.", sentence(message)).into());
             alert.set_operation(SharedString::new());
         }
         CoreError::Storage { message } => {
@@ -633,9 +694,10 @@ fn wire(ui: &AppWindow, b: &Bridge) {
             )
         });
         if dm {
+            let b2 = b.clone();
             b.act(
                 move |c| async move { c.send_text(ConversationId::new(conv), text).await },
-                |_, _| {},
+                move |_, _| b2.load_dm_messages(),
             );
         } else {
             let ch = b.text_channel();
@@ -695,12 +757,24 @@ fn wire(ui: &AppWindow, b: &Bridge) {
         let conv = b.state(|st| ConversationId::new(st.get_selected_conversation()));
         b.fire(move |c| async move { c.set_disappearing_timer(conv, Some(86_400)).await });
     });
-    on!(on_start_dm, |b, username| {
+    on!(on_retry_message, |b, id| {
+        let b2 = b.clone();
+        b.act(
+            move |c| async move { c.retry_message(MessageId::new(id)).await },
+            move |_, _| b2.load_dm_messages(),
+        );
+    });
+    on!(on_start_dm, |b, who| {
         let b2 = b.clone();
         b.act(
             move |c| async move {
-                let contact = c.lookup_username(username).await?;
-                c.start_dm(contact.account).await
+                // Account IDs work today; usernames arrive with key transparency.
+                let account = if looks_like_account_id(&who) {
+                    AccountId::new(who.trim().to_ascii_lowercase())
+                } else {
+                    c.lookup_username(who).await?.account
+                };
+                c.start_dm(account).await
             },
             move |_, conv| {
                 b2.remember(&conv);
@@ -889,6 +963,18 @@ fn wire(ui: &AppWindow, b: &Bridge) {
     });
     on!(on_set_server_url, |b, url| b
         .fire(move |c| async move { c.set_server_url(url).await }));
+    on!(on_copy_account_id, |b| {
+        let id = b.state(|st| st.get_account_id().to_string());
+        if id.is_empty() {
+            return;
+        }
+        match clipboard::copy_plain(id) {
+            Ok(()) => b.state(|st| st.set_account_id_copied(true)),
+            Err(e) => b.alert(CoreError::invalid_input(format!(
+                "couldn't copy to the clipboard ({e})"
+            ))),
+        }
+    });
     on!(on_set_username, |b, username| {
         let b2 = b.clone();
         b.act(
@@ -924,8 +1010,48 @@ fn wire(ui: &AppWindow, b: &Bridge) {
     ));
 }
 
+/// Forwards core events (new messages, receipts, connection changes) to the UI.
+fn pump_events(b: &Bridge) {
+    let mut rx = b.core.subscribe();
+    let b = b.clone();
+    b.rt.clone().spawn(async move {
+        loop {
+            let event = match rx.recv().await {
+                Ok(e) => e,
+                // Missed some: a full refresh catches up.
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    CoreEvent::ConversationChanged {
+                        id: ConversationId::new(""),
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+            };
+            let b2 = b.clone();
+            let _ = b.ui.upgrade_in_event_loop(move |ui| match event {
+                CoreEvent::MessageReceived { message } | CoreEvent::MessageUpdated { message } => {
+                    b2.on_messaging_event(Some(&message.conversation))
+                }
+                CoreEvent::ConversationChanged { id } if id.as_str().is_empty() => {
+                    b2.on_messaging_event(None)
+                }
+                CoreEvent::ConversationChanged { .. } => b2.load_conversations_if_home(),
+                CoreEvent::ConnectionChanged { connected, detail } => ui
+                    .global::<AppState>()
+                    .set_connection_status(connection_text(connected, detail.as_deref()).into()),
+                CoreEvent::TransferProgress { .. } | CoreEvent::TrustWarning { .. } => {}
+            });
+        }
+    });
+}
+
 /// Forgets what the shell showed about the account (on lock or removal).
 fn clear_account(st: &AppState) {
+    st.set_conversations(model(std::iter::empty()));
+    st.set_messages(model(std::iter::empty()));
+    st.set_selected_conversation(SharedString::new());
+    st.set_selected_conversation_title(SharedString::new());
+    st.set_account_id_copied(false);
+    st.set_connection_status("Offline preview".into());
     st.set_profile_name("Guest".into());
     st.set_profile_initial("?".into());
     st.set_account_id(SharedString::new());
@@ -1013,6 +1139,7 @@ fn main() -> Result<(), slint::PlatformError> {
     st.set_app_version(APP_VERSION.into());
     st.set_core_version(bridge.core.version().into());
     wire(&ui, &bridge);
+    pump_events(&bridge);
 
     // A device with a saved identity starts at Unlock; otherwise at Welcome.
     match runtime.block_on(bridge.core.identity_state()) {

@@ -22,6 +22,11 @@ component MessageRow inherits HorizontalLayout {
             Muted { text: root.msg.time; font-size: 11px; vertical-alignment: center; wrap: no-wrap; }
         }
         Text { text: root.msg.body; color: Theme.text; wrap: word-wrap; }
+        if root.msg.retry: HorizontalLayout {
+            alignment: start;
+            padding-top: 2px;
+            Btn { text: "Retry"; kind: "ghost"; clicked => { Backend.retry-message(root.msg.id); } }
+        }
     }
 }
 
@@ -105,13 +110,13 @@ export component ChatView inherits Rectangle {
                 alignment: end;
                 if !root.has-target: VerticalLayout {
                     padding: 16px;
-                    Empty { text: root.is-dm ? "Pick a conversation, or search for someone to start one." : "Pick a channel."; }
+                    Empty { text: root.is-dm ? "Pick a conversation, or paste someone's account ID into \"Find or start a conversation\"." : "Pick a channel."; }
                 }
                 if root.has-target && AppState.messages.length == 0 && !AppState.messages-gap.shown: VerticalLayout {
                     padding: 16px;
                     spacing: 4px;
                     Text { text: "Welcome to " + (root.is-dm ? "your conversation with " : "#") + root.title; font-size: 22px; font-weight: 700; color: Theme.text; }
-                    Muted { text: "This is the start of the conversation."; }
+                    Muted { text: root.is-dm ? "This is the start of the conversation. Messages are end-to-end encrypted: the server only ever holds ciphertext." : "This is the start of the conversation."; wrap: word-wrap; }
                 }
                 for m in AppState.messages: MessageRow { msg: m; }
                 if AppState.messages-gap.shown: VerticalLayout {
@@ -157,7 +162,12 @@ export component ChatView inherits Rectangle {
                     composer := LineEdit {
                         placeholder-text: "Message " + (root.is-dm ? "@" : "#") + root.title;
                         horizontal-stretch: 1;
-                        accepted => { Backend.send-message(self.text); }
+                        accepted => {
+                            if self.text != "" {
+                                Backend.send-message(self.text);
+                                self.text = "";
+                            }
+                        }
                     }
                 }
             }

@@ -60,7 +60,7 @@ component HomeColumn inherits VerticalLayout {
     }
     if AppState.conversations.length == 0: VerticalLayout {
         padding: 8px;
-        Empty { text: "No conversations yet. Search above to start one."; font-size: 12px; }
+        Empty { text: "No conversations yet. Paste a friend's account ID above to start one."; font-size: 12px; }
     }
 }
 
@@ -136,7 +136,7 @@ component UserPanel inherits Rectangle {
             alignment: center;
             horizontal-stretch: 1;
             Text { text: AppState.profile-name; color: Theme.text; font-weight: 600; overflow: elide; }
-            Muted { text: AppState.in-call ? (AppState.muted ? "Muted" : "In voice") : "Offline preview"; font-size: 11px; wrap: no-wrap; }
+            Muted { text: AppState.in-call ? (AppState.muted ? "Muted" : "In voice") : AppState.connection-status; font-size: 11px; wrap: no-wrap; overflow: elide; }
         }
         VerticalLayout {
             alignment: center;
@@ -169,7 +169,12 @@ export component Sidebar inherits Rectangle {
                     horizontal-stretch: 1;
                     search := LineEdit {
                         placeholder-text: "Find or start a conversation";
-                        accepted => { Backend.start-dm(self.text); }
+                        accepted => {
+                            if self.text != "" {
+                                Backend.start-dm(self.text);
+                                self.text = "";
+                            }
+                        }
                     }
                 }
                 if AppState.mode == "community": Text {

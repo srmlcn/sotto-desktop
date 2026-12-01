@@ -53,6 +53,23 @@ pub fn copy_then_clear(text: String, after: Duration) -> Result<(), String> {
     Ok(())
 }
 
+/// Copies ordinary, non-secret text (an account ID). Any pending phrase clear is
+/// cancelled, since the phrase is no longer on the clipboard.
+pub fn copy_plain(text: String) -> Result<(), String> {
+    let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut cb, generation) = match held.take() {
+        Some(h) => (h.cb, h.generation + 1),
+        None => (arboard::Clipboard::new().map_err(|e| e.to_string())?, 0),
+    };
+    let res = cb.set_text(text).map_err(|e| e.to_string());
+    *held = Some(Held {
+        cb,
+        text: String::new(),
+        generation,
+    });
+    res
+}
+
 /// Clears the phrase now if it's still on the clipboard. Call on shutdown: on Windows
 /// and macOS the clipboard outlives the app, so a pending timer would never fire.
 pub fn clear_now() {
