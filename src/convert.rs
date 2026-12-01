@@ -59,6 +59,15 @@ pub fn sentence(s: &str) -> String {
     out
 }
 
+/// The people named in a "New message" entry: account IDs or usernames, split on
+/// spaces or commas.
+pub fn people(s: &str) -> Vec<String> {
+    s.split(|c: char| c.is_whitespace() || c == ',')
+        .filter(|w| !w.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 pub fn words(s: &str) -> Vec<String> {
     s.split_whitespace().map(str::to_owned).collect()
 }
@@ -328,6 +337,13 @@ fn human_size(mut n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn people_split_on_spaces_and_commas() {
+        assert_eq!(people(" abc "), vec!["abc"]);
+        assert_eq!(people("a, b\tc,,"), vec!["a", "b", "c"]);
+        assert!(people(" , ").is_empty());
+    }
 
     #[test]
     fn connection_problems_read_plainly() {

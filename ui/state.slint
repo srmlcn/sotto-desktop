@@ -177,6 +177,8 @@ export global Backend {
     callback attach-file(string);
     callback set-disappearing();
     callback start-dm(string);
+    // How many people a "New message" entry names.
+    pure callback count-people(string) -> int;
     callback create-group(string, string);
 
     // Voice (the open voice channel, or a call in the open DM)

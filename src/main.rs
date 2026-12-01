@@ -887,7 +887,15 @@ fn wire(ui: &AppWindow, b: &Bridge) {
             move |_, _| b2.load_dm_messages(),
         );
     });
+    be.on_count_people(|s| i32::try_from(people(&s).len()).unwrap_or(i32::MAX));
     on!(on_start_dm, |b, who| {
+        let mut named = people(&who);
+        if named.len() != 1 {
+            return b.alert(CoreError::invalid_input(
+                "group chats arrive in a later update; start a direct message with one person",
+            ));
+        }
+        let who = named.remove(0);
         let b2 = b.clone();
         b.act(
             move |c| async move {
@@ -899,7 +907,8 @@ fn wire(ui: &AppWindow, b: &Bridge) {
                 };
                 c.start_dm(account).await
             },
-            move |_, conv| {
+            move |ui, conv| {
+                close_overlay(ui);
                 b2.remember(&conv);
                 b2.select_conversation(conv.id.0, conv.title);
             },
