@@ -141,11 +141,16 @@ component Server inherits VerticalLayout {
     spacing: 14px;
     Heading { text: "Server"; }
     Muted { text: "Sotto runs servers that can't read your messages. You can also point the app at your own."; }
-    FieldLabel { text: "SERVER URL"; }
+    FieldLabel { text: "SERVER ADDRESS"; }
     HorizontalLayout {
         spacing: 8px;
-        url := LineEdit { text: AppState.server-url; placeholder-text: "https://"; }
+        url := LineEdit { text: AppState.server-url; placeholder-text: "sotto://host:8787"; }
         Btn { text: "Use this server"; kind: "primary"; clicked => { Backend.set-server-url(url.text); } }
+    }
+    Muted {
+        text: "Connections are always encrypted. A server on this computer is trusted the first time you connect. For one elsewhere, add its key pin (shown when the server starts): sotto://host:8787#pin";
+        font-size: 12px;
+        wrap: word-wrap;
     }
 }
 

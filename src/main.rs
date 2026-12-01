@@ -533,6 +533,19 @@ fn show_alert(ui: &AppWindow, err: &CoreError) {
             alert.set_body(sentence(message).into());
             alert.set_operation(SharedString::new());
         }
+        CoreError::Network { message } if is_trust_problem(message) => {
+            alert.set_not_implemented(false);
+            alert.set_eyebrow("SERVER NOT TRUSTED".into());
+            alert.set_title("This might not be your server".into());
+            alert.set_body(
+                format!(
+                    "{} Until then Sotto won't send anything to it.",
+                    sentence(message)
+                )
+                .into(),
+            );
+            alert.set_operation(SharedString::new());
+        }
         CoreError::Network { message } => {
             alert.set_not_implemented(false);
             alert.set_eyebrow("CAN'T REACH THE SERVER".into());
@@ -1065,9 +1078,21 @@ fn pump_events(b: &Bridge) {
                     b2.on_messaging_event(None)
                 }
                 CoreEvent::ConversationChanged { .. } => b2.load_conversations_if_home(),
-                CoreEvent::ConnectionChanged { connected, detail } => ui
-                    .global::<AppState>()
-                    .set_connection_status(connection_text(connected, detail.as_deref()).into()),
+                CoreEvent::ConnectionChanged { connected, detail } => {
+                    let st = ui.global::<AppState>();
+                    st.set_connection_status(connection_text(connected, detail.as_deref()).into());
+                    // A server that isn't the trusted one gets an alert, once per problem.
+                    match detail {
+                        Some(d) if !connected && is_trust_problem(&d) => {
+                            if st.get_trust_alert_shown() != d.as_str() {
+                                st.set_trust_alert_shown(d.as_str().into());
+                                show_alert(&ui, &CoreError::network(d));
+                            }
+                        }
+                        _ if connected => st.set_trust_alert_shown(SharedString::new()),
+                        _ => {}
+                    }
+                }
                 CoreEvent::TransferProgress { .. } | CoreEvent::TrustWarning { .. } => {}
             });
         }

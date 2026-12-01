@@ -183,10 +183,18 @@ pub fn connection_text(connected: bool, detail: Option<&str>) -> String {
         "Online".to_owned()
     } else {
         match detail {
+            Some(d) if d.contains("key has changed") => "Offline: server key changed".to_owned(),
+            Some(d) if is_trust_problem(d) => "Offline: server not trusted".to_owned(),
             Some(d) if d.contains("can't reach") => "Offline: can't reach the server".to_owned(),
             _ => "Offline".to_owned(),
         }
     }
+}
+
+/// The server answered but isn't the one this app trusts (its key changed, or it
+/// can't be verified). Worth interrupting for, unlike being offline.
+pub fn is_trust_problem(detail: &str) -> bool {
+    detail.contains("key has changed") || detail.contains("can't verify this server")
 }
 
 pub fn community_item(c: &CommunitySummary) -> ListItem {
@@ -320,6 +328,22 @@ fn human_size(mut n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn connection_problems_read_plainly() {
+        let changed = "the server's key has changed (it now shows abc). If the server was reset on purpose, add the new pin to its address: sotto://127.0.0.1:8787#abc";
+        assert_eq!(
+            connection_text(false, Some(changed)),
+            "Offline: server key changed"
+        );
+        assert!(is_trust_problem(changed));
+        assert!(!is_trust_problem("can't reach the server (no answer)"));
+        assert_eq!(
+            connection_text(false, Some("can't reach the server (no answer)")),
+            "Offline: can't reach the server"
+        );
+        assert_eq!(connection_text(true, None), "Online");
+    }
     use sotto_core::Feature;
 
     fn phrase() -> Vec<String> {

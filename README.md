@@ -7,7 +7,7 @@ webview and no JavaScript toolchain. Sotto is end-to-end encrypted chat whose pr
 
 ## Status: milestone 3 (encrypted DMs)
 
-Direct messages are real: end-to-end encrypted with MLS, carried by a
+Direct messages are real: end-to-end encrypted with MLS, carried over QUIC by a
 [`sotto-server`](https://github.com/srmlcn/sotto-server) you run locally, and kept on
 your computer in an encrypted database.
 
@@ -39,8 +39,15 @@ SOTTO_DATA_DIR=/tmp/sotto-bob   cargo run --release
 Create an account in each window, copy one account ID into the other window's
 "Find or start a conversation", and send a message. Open
 <http://127.0.0.1:8787/debug> to see what the server holds; quit the recipient's
-window first to watch a message wait there. The app talks to `http://127.0.0.1:8787` by
-default; Settings → Server changes it (plain http is only allowed for localhost).
+window first to watch a message wait there.
+
+The app talks to `sotto://127.0.0.1:8787` by default, over QUIC, which is always
+encrypted (TLS 1.3). A server on this machine is trusted the first time and pinned from
+then on; if its key changes (say you deleted `sotto-server-data/`), the app refuses it
+and shows the new pin. Settings → Server changes the address. For a server elsewhere,
+add its pin (printed at server startup): `sotto://host:8787#<pin>`.
+
+![A server whose key changed is refused](docs/server-key-changed.png)
 
 ## Milestone 2: identity
 

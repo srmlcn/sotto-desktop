@@ -121,6 +121,8 @@ export global AppState {
     // The account's public key (its ID), shown in settings.
     in property <string> account-id;
     in property <bool> account-id-copied;
+    // The last "server not trusted" problem already shown, so it alerts only once.
+    in-out property <string> trust-alert-shown;
     // The message being typed. Cleared by the app once a send is accepted.
     in-out property <string> composer-text;
     in property <string> profile-initial: "?";
