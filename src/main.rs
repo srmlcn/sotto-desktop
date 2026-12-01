@@ -185,13 +185,31 @@ impl Bridge {
         if id.is_empty() {
             return;
         }
+        // A load can finish after the user has moved to another DM or locked the app:
+        // only apply it if this DM is still the one on screen.
+        let still_open = {
+            let id = id.clone();
+            move |st: &AppState| {
+                st.get_view() == "app"
+                    && st.get_mode() == "home"
+                    && st.get_home_tab() == "dm"
+                    && st.get_selected_conversation() == id.as_str()
+            }
+        };
+        let still_open_gap = still_open.clone();
         self.load(
             move |c| async move { c.messages(ConversationId::new(id), None, 200).await },
             move |ui, list| {
-                ui.global::<AppState>()
-                    .set_messages(model(list.iter().map(|m| chat_message(m, &me))))
+                let st = ui.global::<AppState>();
+                if still_open(&st) {
+                    st.set_messages(model(list.iter().map(|m| chat_message(m, &me))))
+                }
             },
-            |st, g| st.set_messages_gap(g),
+            move |st, g| {
+                if still_open_gap(st) {
+                    st.set_messages_gap(g)
+                }
+            },
         );
     }
 
@@ -693,17 +711,29 @@ fn wire(ui: &AppWindow, b: &Bridge) {
                 st.get_selected_conversation().to_string(),
             )
         });
+        // The draft stays in the composer until the send is accepted, so a refused
+        // send (too long, locked) doesn't lose it.
+        let sent = text.clone();
+        let clear_draft = move |ui: &AppWindow| {
+            let st = ui.global::<AppState>();
+            if st.get_composer_text() == sent.as_str() {
+                st.set_composer_text("".into());
+            }
+        };
         if dm {
             let b2 = b.clone();
             b.act(
                 move |c| async move { c.send_text(ConversationId::new(conv), text).await },
-                move |_, _| b2.load_dm_messages(),
+                move |ui, _| {
+                    clear_draft(ui);
+                    b2.load_dm_messages()
+                },
             );
         } else {
             let ch = b.text_channel();
             b.act(
                 move |c| async move { c.send_channel_text(ch, text).await },
-                |_, _| {},
+                move |ui, _| clear_draft(ui),
             );
         }
     });
@@ -1048,6 +1078,7 @@ fn pump_events(b: &Bridge) {
 fn clear_account(st: &AppState) {
     st.set_conversations(model(std::iter::empty()));
     st.set_messages(model(std::iter::empty()));
+    st.set_composer_text(SharedString::new());
     st.set_selected_conversation(SharedString::new());
     st.set_selected_conversation_title(SharedString::new());
     st.set_account_id_copied(false);

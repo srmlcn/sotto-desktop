@@ -55,19 +55,24 @@ pub fn copy_then_clear(text: String, after: Duration) -> Result<(), String> {
 
 /// Copies ordinary, non-secret text (an account ID). Any pending phrase clear is
 /// cancelled, since the phrase is no longer on the clipboard.
+///
+/// If the copy fails, nothing changes: a phrase still on the clipboard keeps its
+/// pending clear.
 pub fn copy_plain(text: String) -> Result<(), String> {
     let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
-    let (mut cb, generation) = match held.take() {
-        Some(h) => (h.cb, h.generation + 1),
-        None => (arboard::Clipboard::new().map_err(|e| e.to_string())?, 0),
-    };
-    let res = cb.set_text(text).map_err(|e| e.to_string());
-    *held = Some(Held {
-        cb,
-        text: String::new(),
-        generation,
-    });
-    res
+    if held.is_none() {
+        *held = Some(Held {
+            cb: arboard::Clipboard::new().map_err(|e| e.to_string())?,
+            text: String::new(),
+            generation: 0,
+        });
+    }
+    let h = held.as_mut().expect("set above");
+    h.cb.set_text(text).map_err(|e| e.to_string())?;
+    // The phrase is gone from the clipboard: forget it and cancel its timer.
+    h.text.clear();
+    h.generation += 1;
+    Ok(())
 }
 
 /// Clears the phrase now if it's still on the clipboard. Call on shutdown: on Windows

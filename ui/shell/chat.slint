@@ -162,10 +162,10 @@ export component ChatView inherits Rectangle {
                     composer := LineEdit {
                         placeholder-text: "Message " + (root.is-dm ? "@" : "#") + root.title;
                         horizontal-stretch: 1;
+                        text <=> AppState.composer-text;
                         accepted => {
                             if self.text != "" {
                                 Backend.send-message(self.text);
-                                self.text = "";
                             }
                         }
                     }
