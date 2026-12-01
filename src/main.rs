@@ -42,6 +42,48 @@ struct Bridge {
     /// The new identity between creation and the check: its words (for Copy and for
     /// checking what the user types) and the positions the core asks to confirm.
     pending: Arc<Mutex<Option<NewIdentity>>>,
+    /// Unsent text per conversation or channel, so a draft stays with where it was
+    /// typed and can't be sent somewhere else by mistake.
+    drafts: Arc<Mutex<Drafts>>,
+}
+
+#[derive(Debug, Default)]
+struct Drafts {
+    /// Where the composer currently points (see [`draft_target`]).
+    current: String,
+    /// Drafts left behind elsewhere.
+    saved: HashMap<String, String>,
+}
+
+impl Drafts {
+    /// The composer now points at `next` and holds `text`. Files `text` under the old
+    /// target and returns what the composer should show for `next`, or `None` when
+    /// nothing changed.
+    fn switch(&mut self, next: String, text: String) -> Option<String> {
+        if next == self.current {
+            return None;
+        }
+        let prev = std::mem::replace(&mut self.current, next.clone());
+        if text.is_empty() {
+            self.saved.remove(&prev);
+        } else {
+            self.saved.insert(prev, text);
+        }
+        Some(self.saved.remove(&next).unwrap_or_default())
+    }
+}
+
+/// What the composer is writing to right now: a DM, a channel, or nothing.
+fn draft_target(st: &AppState) -> String {
+    if st.get_mode() == "home" {
+        if st.get_home_tab() == "dm" {
+            format!("dm:{}", st.get_selected_conversation())
+        } else {
+            String::new()
+        }
+    } else {
+        format!("ch:{}", st.get_selected_channel())
+    }
 }
 
 impl Bridge {
@@ -150,7 +192,31 @@ impl Bridge {
         self.load_conversations();
         if self.state(|st| st.get_home_tab() == "friends") {
             self.open_friends();
+        } else if self.state(|st| !st.get_selected_conversation().is_empty()) {
+            // The message list was showing a community channel: put the DM back, and
+            // catch up on anything that arrived while away.
+            self.state(|st| {
+                st.set_messages(model(std::iter::empty()));
+                st.set_messages_gap(Gap::default());
+                st.set_channel_readonly(false);
+                st.set_channel_locked(false);
+            });
+            self.load_dm_messages();
         }
+        self.switch_draft();
+    }
+
+    /// Keeps the composer's text with the conversation or channel it was typed in.
+    /// Call after anything that changes where the composer points.
+    fn switch_draft(&self) {
+        let drafts = self.drafts.clone();
+        self.state(move |st| {
+            let next = draft_target(st);
+            let text = st.get_composer_text().to_string();
+            if let Some(restored) = drafts.lock().expect("lock").switch(next, text) {
+                st.set_composer_text(restored.into());
+            }
+        });
     }
 
     fn load_conversations(&self) {
@@ -235,6 +301,7 @@ impl Bridge {
 
     fn open_friends(&self) {
         self.state(|st| st.set_home_tab("friends".into()));
+        self.switch_draft();
         self.load(
             |c| async move { c.contacts().await },
             |ui, list| {
@@ -302,6 +369,7 @@ impl Bridge {
             st.set_selected_channel_kind("text".into());
             st.set_messages(model(std::iter::empty()));
         });
+        self.switch_draft();
         self.load(
             move |c| async move { c.channels(CommunityId::new(id)).await },
             |ui, list| {
@@ -329,6 +397,7 @@ impl Bridge {
             st.set_messages_gap(Gap::default());
             st.set_streams(model(std::iter::empty()));
         });
+        self.switch_draft();
         if kind == "voice" {
             self.load_streams(ChannelId::new(id.clone()));
         }
@@ -404,6 +473,7 @@ impl Bridge {
             st.set_channel_locked(false);
             st.set_messages(model(std::iter::empty()));
         });
+        self.switch_draft();
         self.load_dm_messages();
         // Opening it marks it read.
         self.load_conversations();
@@ -692,11 +762,13 @@ fn wire(ui: &AppWindow, b: &Bridge) {
         } else {
             "welcome"
         };
+        let drafts = b.drafts.clone();
         b.onboard(
             |c| async move { c.remove_identity().await },
             move |ui, ()| {
                 let st = ui.global::<AppState>();
                 clear_account(&st);
+                *drafts.lock().expect("lock") = Drafts::default();
                 st.set_has_identity(false);
                 st.set_overlay(SharedString::new());
                 st.set_onboarding_step(next.into());
@@ -718,19 +790,27 @@ fn wire(ui: &AppWindow, b: &Bridge) {
 
     // Chat
     on!(on_send_message, |b, text| {
-        let (dm, conv) = b.state(|st| {
+        let (dm, conv, target) = b.state(|st| {
             (
                 st.get_mode() == "home",
                 st.get_selected_conversation().to_string(),
+                draft_target(st),
             )
         });
-        // The draft stays in the composer until the send is accepted, so a refused
-        // send (too long, locked) doesn't lose it.
+        // The draft stays until the send is accepted, so a refused send (too long,
+        // locked) doesn't lose it. Then it's cleared where it was typed, even if the
+        // user has moved on to another conversation meanwhile.
         let sent = text.clone();
+        let drafts = b.drafts.clone();
         let clear_draft = move |ui: &AppWindow| {
             let st = ui.global::<AppState>();
-            if st.get_composer_text() == sent.as_str() {
-                st.set_composer_text("".into());
+            let mut d = drafts.lock().expect("lock");
+            if d.current == target {
+                if st.get_composer_text() == sent.as_str() {
+                    st.set_composer_text("".into());
+                }
+            } else if d.saved.get(&target) == Some(&sent) {
+                d.saved.remove(&target);
             }
         };
         if dm {
@@ -1034,23 +1114,27 @@ fn wire(ui: &AppWindow, b: &Bridge) {
     on!(on_import_backup, |b, path| b.fire(move |c| async move {
         c.import_history_backup(PathBuf::from(path)).await
     }));
-    on!(on_lock, |b| b.act(
-        |c| async move { c.lock().await },
-        |ui, ()| {
-            let st = ui.global::<AppState>();
-            clear_account(&st);
-            st.set_overlay(SharedString::new());
-            st.set_onboarding_step(
-                if st.get_has_identity() {
-                    "unlock"
-                } else {
-                    "welcome"
-                }
-                .into(),
-            );
-            st.set_view("onboarding".into());
-        },
-    ));
+    on!(on_lock, |b| {
+        let drafts = b.drafts.clone();
+        b.act(
+            |c| async move { c.lock().await },
+            move |ui, ()| {
+                let st = ui.global::<AppState>();
+                clear_account(&st);
+                *drafts.lock().expect("lock") = Drafts::default();
+                st.set_overlay(SharedString::new());
+                st.set_onboarding_step(
+                    if st.get_has_identity() {
+                        "unlock"
+                    } else {
+                        "welcome"
+                    }
+                    .into(),
+                );
+                st.set_view("onboarding".into());
+            },
+        );
+    });
 }
 
 /// Forwards core events (new messages, receipts, connection changes) to the UI.
@@ -1189,6 +1273,7 @@ fn main() -> Result<(), slint::PlatformError> {
         ui: ui.as_weak(),
         conversations: Arc::default(),
         pending: Arc::default(),
+        drafts: Arc::default(),
     };
 
     let st = ui.global::<AppState>();
@@ -1214,4 +1299,37 @@ fn main() -> Result<(), slint::PlatformError> {
     let result = ui.run();
     clipboard::clear_now();
     result
+}
+
+#[cfg(test)]
+mod draft_tests {
+    use super::Drafts;
+
+    #[test]
+    fn drafts_stay_where_they_were_typed() {
+        let mut d = Drafts::default();
+        assert_eq!(
+            d.switch("dm:alice".into(), String::new()),
+            Some(String::new())
+        );
+        // Typed to Alice, then went to Friends and on to Bob: Bob's composer is empty.
+        assert_eq!(
+            d.switch(String::new(), "for alice".into()),
+            Some(String::new())
+        );
+        assert_eq!(
+            d.switch("dm:bob".into(), String::new()),
+            Some(String::new())
+        );
+        // Back to Alice: her draft is there.
+        assert_eq!(
+            d.switch("dm:alice".into(), "for bob".into()),
+            Some("for alice".into())
+        );
+        assert_eq!(
+            d.switch("dm:bob".into(), "for alice".into()),
+            Some("for bob".into())
+        );
+        assert_eq!(d.switch("dm:bob".into(), "x".into()), None);
+    }
 }
