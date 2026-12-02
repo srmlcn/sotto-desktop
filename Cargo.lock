@@ -5694,7 +5694,7 @@ dependencies = [
 [[package]]
 name = "sotto-core"
 version = "0.1.0"
-source = "git+https://github.com/srmlcn/sotto-core?rev=101331e679861b2adedaacb24a0cbc7732f54024#101331e679861b2adedaacb24a0cbc7732f54024"
+source = "git+https://github.com/srmlcn/sotto-core?rev=c82fd8b41cc45b1de86f4dff366ed3ef1a07ac01#c82fd8b41cc45b1de86f4dff366ed3ef1a07ac01"
 dependencies = [
  "base64 0.22.1",
  "data-encoding",
@@ -5728,7 +5728,7 @@ dependencies = [
 [[package]]
 name = "sotto-identity"
 version = "0.1.0"
-source = "git+https://github.com/srmlcn/sotto-core?rev=101331e679861b2adedaacb24a0cbc7732f54024#101331e679861b2adedaacb24a0cbc7732f54024"
+source = "git+https://github.com/srmlcn/sotto-core?rev=c82fd8b41cc45b1de86f4dff366ed3ef1a07ac01#c82fd8b41cc45b1de86f4dff366ed3ef1a07ac01"
 dependencies = [
  "argon2",
  "bip39",
@@ -5748,7 +5748,7 @@ dependencies = [
 [[package]]
 name = "sotto-kt"
 version = "0.1.0"
-source = "git+https://github.com/srmlcn/sotto-core?rev=101331e679861b2adedaacb24a0cbc7732f54024#101331e679861b2adedaacb24a0cbc7732f54024"
+source = "git+https://github.com/srmlcn/sotto-core?rev=c82fd8b41cc45b1de86f4dff366ed3ef1a07ac01#c82fd8b41cc45b1de86f4dff366ed3ef1a07ac01"
 dependencies = [
  "base64 0.22.1",
  "data-encoding",
@@ -5762,7 +5762,7 @@ dependencies = [
 [[package]]
 name = "sotto-mls"
 version = "0.1.0"
-source = "git+https://github.com/srmlcn/sotto-core?rev=101331e679861b2adedaacb24a0cbc7732f54024#101331e679861b2adedaacb24a0cbc7732f54024"
+source = "git+https://github.com/srmlcn/sotto-core?rev=c82fd8b41cc45b1de86f4dff366ed3ef1a07ac01#c82fd8b41cc45b1de86f4dff366ed3ef1a07ac01"
 dependencies = [
  "openmls",
  "openmls_memory_storage",

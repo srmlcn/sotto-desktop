@@ -22,8 +22,9 @@ shows you a different log than the people you talk to, you see a warning.
   theirs in person or on a call; if it matches, press **Numbers match** to mark them
   verified.
 - **Settings → Safety checks** runs four checks in the background and on demand: the
-  log only grows, the log follows its rules (replayed entry by entry), your account has
-  only your devices and your username, and each contact's keys are in the log.
+  log only grows, your account has only your devices and your username, each
+  contact's keys are in the log, and the log follows its rules (replayed entry by
+  entry). Once one catches the server, the rest are skipped.
 - **Warnings**: if a check catches the server, a Safety warning explains what it saw.
   From then on lookups on that server are refused, and conversations you already have
   keep working, end to end encrypted. A new device on a contact's account shows up as a
