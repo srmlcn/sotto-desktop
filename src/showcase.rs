@@ -307,7 +307,7 @@ fn roadmap(features: &[FeatureInfo]) -> Vec<ChatMessage> {
 
 fn verify_us(features: &[FeatureInfo]) -> Vec<ChatMessage> {
     let mut out = vec![post(
-        "Every promise Sotto makes, and how you'll be able to check it yourself. Results from your own device appear here as each check ships.",
+        "Every promise Sotto makes, and how you'll be able to check it yourself. The ones that are live, your app already checks in the background; see the results for yourself in Settings → Safety checks.",
         "",
         "",
     )];
@@ -339,7 +339,7 @@ fn preview(ch: &ShowChannel) -> Vec<ChatMessage> {
     let body = match f.status {
         FeatureStatus::NotStarted => "Still being designed. Press \"Try it anyway\" to see what the app does today.",
         FeatureStatus::Stub => "Not live yet, but the app is already built for it. Press \"Try it anyway\" to make the real call and see the answer.",
-        _ if f.id == Feature::DirectMessages => "It's live. Go Home (top of the rail) and paste a friend's account ID into \"Find or start a conversation\". Yours is in Settings → My account, with a Copy button. Usernames arrive with the public key log.",
+        _ if f.id == Feature::DirectMessages => "It's live. Go Home (top of the rail) and type a friend's @username into \"Find or start a conversation\". Every username comes from the public key log, so nobody can slip you someone else's key.",
         _ => "It's live. Try it in any community.",
     };
     out.push(post(body, tag, key));
@@ -373,7 +373,7 @@ mod tests {
         assert!(dm.locked_until().is_none(), "DMs are live in milestone 3");
         assert!(messages(dm, &features)
             .iter()
-            .any(|m| m.body.contains("account ID")));
+            .any(|m| m.body.contains("@username")));
         let groups = channel("sotto/groups").unwrap();
         assert_eq!(groups.locked_until().as_deref(), Some("milestone 5"));
         assert!(channel("sotto/welcome").unwrap().locked_until().is_none());

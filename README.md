@@ -5,15 +5,48 @@ The Sotto desktop app: a native [Slint](https://slint.dev) UI over
 webview and no JavaScript toolchain. Sotto is end-to-end encrypted chat whose promise is
 "we run the servers and we provably can't read anything."
 
-## Status: milestone 3 (encrypted DMs)
+## Status: milestone 4 (key transparency)
+
+Usernames and a public key log. Every device key and every username goes into an
+append-only log on the server, and the app checks the server's answers against it
+instead of trusting them. If the server swaps someone's key, rewrites the log, or
+shows you a different log than the people you talk to, you see a warning.
+
+- **Pick a username** after creating or restoring an account: 3 to 32 letters, digits,
+  `_` or `.`, unique ignoring case. Change it in Settings → My account; your old name
+  stays reserved for you for 30 days.
+- **Start a DM by username**: Home → Friends → type `@name` → Message. The answer comes
+  with a proof from the log, so the server can't hand you a fake key for them. An
+  account ID still works in "Find or start a conversation".
+- **Contact card**: click a friend to see your **safety number**. Compare it with
+  theirs in person or on a call; if it matches, press **Numbers match** to mark them
+  verified.
+- **Settings → Safety checks** runs four checks in the background and on demand: the
+  log only grows, your account has only your devices and your username, each
+  contact's keys are in the log, and the log follows its rules (replayed entry by
+  entry). Once one catches the server, the rest are skipped.
+- **Warnings**: if a check catches the server, a Safety warning explains what it saw.
+  From then on lookups on that server are refused, and conversations you already have
+  keep working, end to end encrypted. A new device on a contact's account shows up as a
+  note in your conversation with them.
+
+![Pick a username](docs/kt-pick-username.png)
+![A contact's safety number](docs/kt-safety-number.png)
+![Safety checks](docs/kt-safety-checks.png)
+![The server rewrote its log and gave @bob to someone else: caught](docs/kt-caught-warning.png)
+![Safety checks after the catch](docs/kt-safety-checks-caught.png)
+
+To see a warning yourself, run the two-account setup below, give both a username and
+message each other, then quit the server, delete `kt-log.jsonl` from its data folder
+(the server forgets its log, as a lying server would), start it again, claim the other
+person's username from a third account, and press **Run checks now**.
+
+## Milestone 3: encrypted DMs
 
 Direct messages are real: end-to-end encrypted with MLS, carried over QUIC by a
 [`sotto-server`](https://github.com/srmlcn/sotto-server) you run locally, and kept on
 your computer in an encrypted database.
 
-- **Start a DM**: go Home (top of the rail) and paste a friend's account ID into "Find
-  or start a conversation". Your own ID is in Settings → My account, with a Copy button.
-  Usernames arrive with the public key log (milestone 4).
 - **Delivery status** under each of your messages: **Sent** (the server has it),
   **Delivered** (their device decrypted it and sent back an encrypted receipt), or
   **Not delivered** with a **Retry** button (the server couldn't be reached, or no
@@ -36,8 +69,8 @@ SOTTO_DATA_DIR=/tmp/sotto-alice cargo run --release
 SOTTO_DATA_DIR=/tmp/sotto-bob   cargo run --release
 ```
 
-Create an account in each window, copy one account ID into the other window's
-"Find or start a conversation", and send a message. Open
+Create an account in each window, give each a username, then in one window go Home →
+Friends, type the other's username and press Message. Open
 <http://127.0.0.1:8787/debug> to see what the server holds; quit the recipient's
 window first to watch a message wait there.
 

@@ -251,7 +251,7 @@ export component ItemList inherits VerticalLayout {
             Avatar { initial: item.initial; name: item.title; size: 28px; }
             Text { text: item.title; color: Theme.text; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
             if item.detail != "": Muted { text: item.detail; wrap: no-wrap; vertical-alignment: center; }
-            if item.badge != "": VerticalLayout { alignment: center; Pill { status: "working"; text: item.badge; } }
+            if item.badge != "": VerticalLayout { alignment: center; Pill { status: item.badge == "Check failed" ? "fail" : item.badge == "Verified" ? "verified" : "working"; text: item.badge; } }
         }
     }
     if root.items.length == 0: Empty { text: root.empty; }

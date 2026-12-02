@@ -177,8 +177,11 @@ impl Bridge {
             |c| async move { c.profile().await },
             |ui, p| {
                 let st = ui.global::<AppState>();
-                let name = p.username.unwrap_or_else(|| "Anonymous".to_owned());
-                st.set_profile_initial(initial(&name).into());
+                st.set_username(p.username.clone().unwrap_or_default().into());
+                let name = p
+                    .username
+                    .map_or_else(|| "No username yet".to_owned(), |u| format!("@{u}"));
+                st.set_profile_initial(initial(name.trim_start_matches('@')).into());
                 st.set_profile_name(name.into());
                 st.set_account_id(p.account.0.into());
                 st.set_safety_number(p.safety_number.into());
@@ -264,11 +267,14 @@ impl Bridge {
         };
         let still_open_gap = still_open.clone();
         self.load(
-            move |c| async move { c.messages(ConversationId::new(id), None, 200).await },
-            move |ui, list| {
+            move |c| async move {
+                let list = c.messages(ConversationId::new(id), None, 200).await?;
+                Ok((list, c.contacts().await.unwrap_or_default()))
+            },
+            move |ui, (list, contacts)| {
                 let st = ui.global::<AppState>();
                 if still_open(&st) {
-                    st.set_messages(model(list.iter().map(|m| chat_message(m, &me))))
+                    st.set_messages(model(list.iter().map(|m| chat_message(m, &me, &contacts))))
                 }
             },
             move |st, g| {
@@ -425,10 +431,13 @@ impl Bridge {
         if kind == "text" {
             let me = self.state(|st| st.get_account_id().to_string());
             self.load(
-                move |c| async move { c.channel_messages(ChannelId::new(id), None, 50).await },
-                move |ui, list| {
+                move |c| async move {
+                    let list = c.channel_messages(ChannelId::new(id), None, 50).await?;
+                    Ok((list, c.contacts().await.unwrap_or_default()))
+                },
+                move |ui, (list, contacts)| {
                     ui.global::<AppState>()
-                        .set_messages(model(list.iter().map(|m| chat_message(m, &me))))
+                        .set_messages(model(list.iter().map(|m| chat_message(m, &me, &contacts))))
                 },
                 |st, g| st.set_messages_gap(g),
             );
@@ -494,6 +503,7 @@ impl Bridge {
                 },
                 |st, g| st.set_devices_gap(g),
             ),
+            "safety" => self.run_trust_checks(),
             "privacy" | "server" => self.load(
                 |c| async move { c.settings().await },
                 |ui, s| {
@@ -506,6 +516,33 @@ impl Bridge {
             ),
             _ => {}
         }
+    }
+
+    /// Settings → Safety checks: runs them all now against the server.
+    fn run_trust_checks(&self) {
+        let me = self.state(|st| {
+            st.set_trust_checks_running(true);
+            st.get_account_id().to_string()
+        });
+        let core = self.core.clone();
+        let ui = self.ui.clone();
+        self.rt.spawn(async move {
+            let res = core.trust_checks().await;
+            let _ = ui.upgrade_in_event_loop(move |ui| {
+                let st = ui.global::<AppState>();
+                st.set_trust_checks_running(false);
+                // Results from an account that has since been locked or removed.
+                if st.get_account_id() != me.as_str() {
+                    return;
+                }
+                match res {
+                    Ok(list) => st.set_trust_checks(model(list.iter().map(trust_check_item))),
+                    // Looking around without an account: nothing to check.
+                    Err(CoreError::InvalidState { .. }) => {}
+                    Err(e) => show_alert(&ui, &e),
+                }
+            });
+        });
     }
 
     /// Where files go: the open text channel, or the open DM's text channel.
@@ -528,6 +565,84 @@ impl Bridge {
                 st.get_selected_channel()
             })
         })
+    }
+
+    /// After unlocking, restoring or creating an account: usernames are required, so
+    /// ask for one first if the account has none yet.
+    fn after_unlock(&self) {
+        let b = self.clone();
+        self.load(
+            |c| async move { c.profile().await },
+            move |ui, p| {
+                if p.username.is_some() {
+                    b.enter_app();
+                } else {
+                    let st = ui.global::<AppState>();
+                    st.set_onboarding_step("username".into());
+                    st.set_view("onboarding".into());
+                }
+            },
+            |_, _| {},
+        );
+    }
+
+    /// Opens a contact's card: their name, safety number and verification.
+    fn open_contact(&self, id: String) {
+        let account = AccountId::new(id.clone());
+        let me = self.state(|st| {
+            // Start blank, so nothing from a card opened before shows (or gets
+            // verified) while this one loads.
+            st.set_contact_id(id.clone().into());
+            st.set_contact_name("…".into());
+            st.set_contact_safety("…".into());
+            st.set_contact_verified(false);
+            st.set_contact_kt_ok(true);
+            st.set_contact_loaded(false);
+            st.set_overlay("contact".into());
+            st.get_account_id().to_string()
+        });
+        let a = account.clone();
+        self.act(
+            move |c| async move {
+                let contact = c.contacts().await?.into_iter().find(|x| x.account == a);
+                Ok((contact, c.safety_number(a).await?))
+            },
+            move |ui, (contact, number): (Option<Contact>, String)| {
+                let st = ui.global::<AppState>();
+                // Only if the card is still this contact's, in the same account.
+                if st.get_overlay() != "contact"
+                    || st.get_contact_id() != id.as_str()
+                    || st.get_account_id() != me.as_str()
+                {
+                    return;
+                }
+                let name = contact
+                    .as_ref()
+                    .and_then(|c| c.username.clone())
+                    .map_or_else(|| account.0.clone(), |u| format!("@{u}"));
+                st.set_contact_name(name.into());
+                st.set_contact_verified(contact.as_ref().is_some_and(|c| c.verified));
+                st.set_contact_kt_ok(contact.as_ref().is_none_or(|c| c.kt_ok));
+                st.set_contact_safety(number.into());
+                st.set_contact_loaded(true);
+            },
+        );
+    }
+
+    /// Opens (or starts) the DM with an account and shows it.
+    fn message(&self, account: AccountId) {
+        let b = self.clone();
+        self.act(
+            move |c| async move { c.start_dm(account).await },
+            move |ui, conv| {
+                let state = ui.global::<AppState>();
+                if matches!(state.get_overlay().as_str(), "new-dm" | "contact") {
+                    close_overlay(ui);
+                }
+                b.remember(&conv);
+                b.select_conversation(conv.id.0, conv.title);
+            },
+        );
     }
 
     /// Opens the app shell on the Sotto community's #welcome.
@@ -621,6 +736,13 @@ fn show_alert(ui: &AppWindow, err: &CoreError) {
             alert.set_eyebrow("CAN'T REACH THE SERVER".into());
             alert.set_title("Sotto is offline".into());
             alert.set_body(format!("{} Check the server address in Settings → Server, and that the server is running.", sentence(message)).into());
+            alert.set_operation(SharedString::new());
+        }
+        CoreError::Trust { message } => {
+            alert.set_not_implemented(false);
+            alert.set_eyebrow("SAFETY WARNING".into());
+            alert.set_title("Sotto caught something".into());
+            alert.set_body(sentence(message).into());
             alert.set_operation(SharedString::new());
         }
         CoreError::Storage { message } => {
@@ -723,7 +845,7 @@ fn wire(ui: &AppWindow, b: &Bridge) {
                 st.set_recovery_phrase(SharedString::new());
                 st.set_phrase_copied(false);
                 st.set_has_identity(true);
-                b2.enter_app();
+                b2.after_unlock();
             },
         );
     });
@@ -739,7 +861,7 @@ fn wire(ui: &AppWindow, b: &Bridge) {
             },
             move |ui, _| {
                 ui.global::<AppState>().set_has_identity(true);
-                b2.enter_app();
+                b2.after_unlock();
             },
         );
     });
@@ -747,7 +869,7 @@ fn wire(ui: &AppWindow, b: &Bridge) {
         let b2 = b.clone();
         b.onboard(
             move |c| async move { c.unlock(pass.into()).await },
-            move |_, _| b2.enter_app(),
+            move |_, _| b2.after_unlock(),
         );
     });
     on!(on_remove_identity, |b| {
@@ -777,6 +899,7 @@ fn wire(ui: &AppWindow, b: &Bridge) {
         );
     });
     on!(on_skip_onboarding, |b| b.enter_app());
+    on!(on_skip_username, |b| b.enter_app());
 
     // Navigation
     on!(on_open_home, |b| b.open_home());
@@ -899,7 +1022,7 @@ fn wire(ui: &AppWindow, b: &Bridge) {
         let b2 = b.clone();
         b.act(
             move |c| async move {
-                // Account IDs work today; usernames arrive with key transparency.
+                // A username (checked against the key log), or a pasted account ID.
                 let account = if looks_like_account_id(&who) {
                     AccountId::new(who.trim().to_ascii_lowercase())
                 } else {
@@ -1066,12 +1189,28 @@ fn wire(ui: &AppWindow, b: &Bridge) {
         let b2 = b.clone();
         b.act(
             move |c| async move { c.lookup_username(username).await },
-            move |_, _| b2.open_friends(),
+            move |_, contact| b2.message(contact.account),
         );
     });
-    on!(on_mark_verified, |b, id| b.fire(move |c| async move {
-        c.mark_verified(AccountId::new(id)).await
-    }));
+    on!(on_mark_verified, |b, id| {
+        let b2 = b.clone();
+        let account = AccountId::new(id.clone());
+        b.act(
+            move |c| async move { c.mark_verified(account).await },
+            move |ui, ()| {
+                let st = ui.global::<AppState>();
+                if st.get_contact_id() == id.as_str() {
+                    st.set_contact_verified(true);
+                }
+                if b2.state(|st| st.get_home_tab() == "friends") {
+                    b2.open_friends();
+                }
+            },
+        );
+    });
+    on!(on_open_contact, |b, id| b.open_contact(id));
+    on!(on_message_contact, |b, id| b.message(AccountId::new(id)));
+    on!(on_run_trust_checks, |b| b.run_trust_checks());
 
     // Settings
     on!(on_start_device_link, |b| b.act(
@@ -1113,13 +1252,19 @@ fn wire(ui: &AppWindow, b: &Bridge) {
     });
     on!(on_set_username, |b, username| {
         let b2 = b.clone();
-        b.act(
-            move |c| async move {
-                let username = (!username.trim().is_empty()).then(|| username.trim().to_owned());
-                c.set_username(username).await
-            },
-            move |_, _| b2.load_profile(),
-        );
+        let call = move |c: Arc<Core>| async move {
+            let username = (!username.trim().is_empty()).then(|| username.trim().to_owned());
+            c.set_username(username).await
+        };
+        if b.state(|st| st.get_view() == "onboarding") {
+            // The username step: shows progress, then goes in.
+            b.onboard(call, move |_, _| b2.enter_app());
+        } else {
+            b.act(call, move |_, _| {
+                b2.load_profile();
+                b2.load_conversations_if_home();
+            });
+        }
     });
     on!(on_export_backup, |b, path| b.fire(move |c| async move {
         c.export_history_backup(PathBuf::from(path)).await
@@ -1190,7 +1335,12 @@ fn pump_events(b: &Bridge) {
                         _ => {}
                     }
                 }
-                CoreEvent::TransferProgress { .. } | CoreEvent::TrustWarning { .. } => {}
+                // Key log problems: always shown. The core shows each one once.
+                CoreEvent::TrustWarning { text } => {
+                    show_alert(&ui, &CoreError::trust(text));
+                    b2.load_conversations_if_home();
+                }
+                CoreEvent::TransferProgress { .. } => {}
             });
         }
     });
@@ -1210,6 +1360,15 @@ fn clear_account(st: &AppState) {
     st.set_account_id(SharedString::new());
     st.set_safety_number(SharedString::new());
     st.set_devices(model(std::iter::empty()));
+    st.set_username(SharedString::new());
+    st.set_contacts(model(std::iter::empty()));
+    st.set_contact_id(SharedString::new());
+    st.set_contact_name(SharedString::new());
+    st.set_contact_safety(SharedString::new());
+    st.set_contact_verified(false);
+    st.set_contact_kt_ok(true);
+    st.set_contact_loaded(false);
+    st.set_trust_checks(model(std::iter::empty()));
 }
 
 fn set_call(ui: &AppWindow, call: CallInfo) {

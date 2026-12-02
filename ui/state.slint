@@ -100,7 +100,8 @@ export global AppState {
     in property <[ListItem]> contacts;
     in property <Gap> contacts-gap;
 
-    // Onboarding: "welcome", "create", "phrase", "quiz", "restore" or "unlock".
+    // Onboarding: "welcome", "create", "phrase", "quiz", "restore", "unlock" or
+    // "username" (claim one before using the app).
     in-out property <string> onboarding-step: "welcome";
     // A slow identity call (key derivation) is running; buttons ignore clicks.
     in property <bool> onboarding-busy;
@@ -127,6 +128,24 @@ export global AppState {
     in-out property <string> composer-text;
     in property <string> profile-initial: "?";
     in property <string> safety-number;
+    // This account's username, without @; empty until one is claimed.
+    in property <string> username;
+
+    // The contact card (overlay "contact"): someone you have a DM with.
+    in property <string> contact-id;
+    in property <string> contact-name;
+    // Both people's safety numbers, to compare in person.
+    in property <string> contact-safety;
+    in property <bool> contact-verified;
+    // Whether the key log's last check of them passed.
+    in property <bool> contact-kt-ok;
+    // False while the card's contact is loading: nothing to verify yet.
+    in property <bool> contact-loaded;
+
+    // Settings → Safety checks: title is the check, detail what it proves and found,
+    // badge "pass", "fail" or "notRun".
+    in property <[ListItem]> trust-checks;
+    in property <bool> trust-checks-running;
     in property <Gap> profile-gap;
     in property <[ListItem]> devices;
     in property <Gap> devices-gap;
@@ -159,6 +178,8 @@ export global Backend {
     callback unlock(string);
     callback remove-identity();
     callback skip-onboarding();
+    // From the username step: go in without one (DMs ask for it later).
+    callback skip-username();
 
     // Navigation (Rust loads what each view needs)
     callback open-home();
@@ -196,8 +217,13 @@ export global Backend {
     callback create-channel(string, string, bool);
 
     // Friends
+    // Finds someone by @username (proof-checked) and opens a DM with them.
     callback lookup-username(string);
     callback mark-verified(string);
+    // Opens a contact's card (by account ID): safety number and verification.
+    callback open-contact(string);
+    callback message-contact(string);
+    callback run-trust-checks();
 
     // Settings
     callback start-device-link();
