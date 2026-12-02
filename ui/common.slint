@@ -46,11 +46,13 @@ export global Theme {
     }
     // A stable avatar color per name.
     pure public function avatar(name: string) -> brush {
-        if name.character-count == 0 { return #5f6b7a; }
-        if mod(name.character-count, 5) == 0 { return #2f7d5b; }
-        if mod(name.character-count, 5) == 1 { return #2563a8; }
-        if mod(name.character-count, 5) == 2 { return #8a5a12; }
-        if mod(name.character-count, 5) == 3 { return #7a3e9d; }
+        // "@bob" and "bob" are the same person, so they get the same colour.
+        let n = name.starts-with("@") ? name.character-count - 1 : name.character-count;
+        if n == 0 { return #5f6b7a; }
+        if mod(n, 5) == 0 { return #2f7d5b; }
+        if mod(n, 5) == 1 { return #2563a8; }
+        if mod(n, 5) == 2 { return #8a5a12; }
+        if mod(n, 5) == 3 { return #7a3e9d; }
         return #a8432f;
     }
 }

@@ -136,12 +136,41 @@ pub fn conversation_item(c: &ConversationSummary) -> ListItem {
     } else {
         String::new()
     };
+    let detail = match c.kind {
+        ConversationKind::Group => format!("{} people", c.member_count),
+        ConversationKind::Direct => String::new(),
+    };
+    item(c.id.as_str(), c.title.as_str(), detail, &unread)
+}
+
+/// A group member for the group card. `me` is this account's ID.
+pub fn member_item(m: &Member, me: &str) -> ListItem {
+    let you = m.account.as_str() == me;
+    let title = m
+        .username
+        .as_ref()
+        .map_or_else(|| short_account(&m.account), |u| format!("@{u}"));
+    let devices = if m.devices == 1 {
+        "1 device".to_owned()
+    } else {
+        format!("{} devices", m.devices)
+    };
     item(
-        c.id.as_str(),
-        c.title.as_str(),
-        format!("{} members", c.member_count),
-        &unread,
+        m.account.as_str(),
+        title,
+        devices,
+        if you { "You" } else { "" },
     )
+}
+
+/// How a friendship is named to the UI (the contact card's buttons follow it).
+pub fn friend_text(f: FriendState) -> &'static str {
+    match f {
+        FriendState::None => "none",
+        FriendState::RequestSent => "sent",
+        FriendState::RequestReceived => "received",
+        FriendState::Friends => "friends",
+    }
 }
 
 /// A message from the core as a chat row. `me` is this account's ID, so its own
@@ -242,12 +271,13 @@ pub fn contact_item(c: &Contact) -> ListItem {
     } else {
         ""
     };
-    item(
-        c.account.as_str(),
-        title,
-        if c.kt_ok { "In the key log" } else { "" },
-        badge,
-    )
+    let detail = match c.friend {
+        FriendState::RequestReceived => "Wants to be friends",
+        FriendState::RequestSent => "Request sent",
+        _ if c.kt_ok => "In the key log",
+        _ => "",
+    };
+    item(c.account.as_str(), title, detail, badge)
 }
 
 /// One safety check for Settings → Safety checks.
@@ -487,6 +517,7 @@ mod tests {
             username: Some("bob".into()),
             verified: false,
             kt_ok: true,
+            friend: FriendState::Friends,
         };
         assert_eq!(chat_message(&m, &me, &[bob]).author, "@bob");
     }

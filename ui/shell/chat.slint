@@ -64,6 +64,7 @@ export component ChatView inherits Rectangle {
     in property <bool> is-dm;
     property <string> title: is-dm ? AppState.selected-conversation-title : AppState.selected-channel-name;
     property <bool> has-target: is-dm ? AppState.selected-conversation != "" : AppState.selected-channel != "";
+    property <bool> is-group: is-dm && AppState.selected-conversation-kind == "group" && has-target;
     background: Theme.main;
     VerticalLayout {
         // Header
@@ -74,7 +75,7 @@ export component ChatView inherits Rectangle {
                 padding-right: 12px;
                 spacing: 8px;
                 Text {
-                    text: root.is-dm ? "@" : AppState.channel-locked ? "🔒" : "#";
+                    text: root.is-group ? "👥" : root.is-dm ? "@" : AppState.channel-locked ? "🔒" : "#";
                     color: Theme.muted;
                     font-size: 18px;
                     vertical-alignment: center;
@@ -94,6 +95,7 @@ export component ChatView inherits Rectangle {
                     horizontal-stretch: 1;
                 }
                 if root.is-dm || AppState.channel-topic == "": Rectangle { horizontal-stretch: 1; }
+                if root.is-group: VerticalLayout { alignment: center; IconBtn { glyph: "👥"; clicked => { Backend.open-group-info(); } } }
                 if root.is-dm: VerticalLayout { alignment: center; IconBtn { glyph: "☎"; clicked => { Backend.start-call(false); } } }
                 if root.is-dm: VerticalLayout { alignment: center; IconBtn { glyph: "🎥"; clicked => { Backend.start-call(true); } } }
                 if root.is-dm: VerticalLayout { alignment: center; IconBtn { glyph: "⏱"; clicked => { Backend.set-disappearing(); } } }
@@ -110,12 +112,12 @@ export component ChatView inherits Rectangle {
                 alignment: end;
                 if !root.has-target: VerticalLayout {
                     padding: 16px;
-                    Empty { text: root.is-dm ? "Pick a conversation, or paste someone's account ID into \"Find or start a conversation\"." : "Pick a channel."; }
+                    Empty { text: root.is-dm ? "Pick a conversation, or press + next to Direct messages to start one with friends." : "Pick a channel."; }
                 }
                 if root.has-target && AppState.messages.length == 0 && !AppState.messages-gap.shown: VerticalLayout {
                     padding: 16px;
                     spacing: 4px;
-                    Text { text: "Welcome to " + (root.is-dm ? "your conversation with " : "#") + root.title; font-size: 22px; font-weight: 700; color: Theme.text; }
+                    Text { text: "Welcome to " + (root.is-group ? "" : root.is-dm ? "your conversation with " : "#") + root.title; font-size: 22px; font-weight: 700; color: Theme.text; }
                     Muted { text: root.is-dm ? "This is the start of the conversation. Messages are end-to-end encrypted: the server only ever holds ciphertext." : "This is the start of the conversation."; wrap: word-wrap; }
                 }
                 for m in AppState.messages: MessageRow { msg: m; }
@@ -160,7 +162,7 @@ export component ChatView inherits Rectangle {
                     spacing: 6px;
                     VerticalLayout { alignment: center; IconBtn { glyph: "＋"; clicked => { AppState.overlay = "attach"; } } }
                     composer := LineEdit {
-                        placeholder-text: "Message " + (root.is-dm ? "@" : "#") + root.title;
+                        placeholder-text: "Message " + (root.is-group ? "" : root.is-dm ? "@" : "#") + root.title;
                         horizontal-stretch: 1;
                         text <=> AppState.composer-text;
                         accepted => {

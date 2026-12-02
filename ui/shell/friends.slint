@@ -1,6 +1,26 @@
-import { LineEdit } from "std-widgets.slint";
-import { AppState, Backend } from "../state.slint";
-import { Btn, Divider, GapBanner, ItemList, Muted, SectionLabel, Theme } from "../common.slint";
+import { LineEdit, ScrollView } from "std-widgets.slint";
+import { AppState, Backend, ListItem } from "../state.slint";
+import { Avatar, Btn, Divider, GapBanner, ItemList, Muted, SectionLabel, Theme } from "../common.slint";
+
+// A friend request waiting for your answer.
+component RequestRow inherits Rectangle {
+    in property <ListItem> item;
+    border-radius: 6px;
+    background: Theme.raised;
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 10px;
+        Avatar { initial: root.item.initial; name: root.item.title; size: 28px; }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text { text: root.item.title; color: Theme.text; overflow: elide; }
+            Muted { text: root.item.detail; font-size: 12px; wrap: no-wrap; overflow: elide; }
+        }
+        VerticalLayout { alignment: center; Btn { text: "Decline"; kind: "ghost"; clicked => { Backend.decline-friend(root.item.id); } } }
+        VerticalLayout { alignment: center; Btn { text: "Accept"; kind: "primary"; clicked => { Backend.accept-friend(root.item.id); } } }
+    }
+}
 
 export component FriendsView inherits Rectangle {
     background: Theme.main;
@@ -16,25 +36,37 @@ export component FriendsView inherits Rectangle {
             }
             Divider { y: parent.height - 1px; width: parent.width; }
         }
-        VerticalLayout {
-            padding: 20px;
-            spacing: 10px;
-            alignment: start;
-            Text { text: "Add a friend"; font-size: 16px; font-weight: 700; color: Theme.text; }
-            Muted { text: "Find someone by their exact username. Their key comes with a proof from the public key log, so nobody can hand you a fake key for them."; wrap: word-wrap; }
-            HorizontalLayout {
-                spacing: 8px;
-                username := LineEdit { placeholder-text: "@username"; accepted => { Backend.lookup-username(self.text); } }
-                Btn { text: "Message"; kind: "primary"; clicked => { Backend.lookup-username(username.text); } }
-            }
-            Divider { }
-            SectionLabel { text: "ALL FRIENDS"; }
-            GapBanner { gap: AppState.contacts-gap; }
-            ItemList {
-                items: AppState.contacts;
-                empty: "No friends yet. Message someone by username to add them.";
-                // Opens their card: safety number, and marking them verified.
-                clicked(c) => { Backend.open-contact(c.id); }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: 20px;
+                spacing: 10px;
+                alignment: start;
+                Text { text: "Add a friend"; font-size: 16px; font-weight: 700; color: Theme.text; }
+                Muted { text: "Send a friend request by their exact username. Only friends can message you, so strangers can't. Their key comes with a proof from the public key log, so nobody can hand you a fake key for them."; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    username := LineEdit { placeholder-text: "@username"; accepted => { Backend.send-friend-request(self.text); } }
+                    Btn { text: "Send friend request"; kind: "primary"; clicked => { Backend.send-friend-request(username.text); } }
+                }
+                if AppState.friend-requests.length > 0: Divider { }
+                if AppState.friend-requests.length > 0: SectionLabel { text: "FRIEND REQUESTS (" + AppState.friend-requests.length + ")"; }
+                for r in AppState.friend-requests: RequestRow { item: r; }
+                Divider { }
+                SectionLabel { text: "ALL FRIENDS"; }
+                GapBanner { gap: AppState.contacts-gap; }
+                ItemList {
+                    items: AppState.contacts;
+                    empty: "No friends yet. Send someone a friend request by username.";
+                    // Opens their card: safety number, and marking them verified.
+                    clicked(c) => { Backend.open-contact(c.id); }
+                }
+                if AppState.sent-requests.length > 0: SectionLabel { text: "SENT REQUESTS"; }
+                if AppState.sent-requests.length > 0: ItemList {
+                    items: AppState.sent-requests;
+                    empty: "";
+                    clicked(c) => { Backend.open-contact(c.id); }
+                }
             }
         }
     }

@@ -46,8 +46,8 @@ export global AppState {
     in-out property <string> mode: "home";
     // Home column selection: "friends" or "dm".
     in-out property <string> home-tab: "friends";
-    // Modal over the shell: "", "settings", "new-community", "new-channel", "new-group",
-    // "attach" or "go-live".
+    // Modal over the shell: "", "settings", "new-community", "new-channel", "new-dm",
+    // "contact", "group", "attach" or "go-live".
     in-out property <string> overlay;
     in-out property <string> settings-section: "account";
     in property <string> app-version;
@@ -77,6 +77,15 @@ export global AppState {
     in property <Gap> conversations-gap;
     in-out property <string> selected-conversation;
     in-out property <string> selected-conversation-title;
+    // "direct" or "group"
+    in-out property <string> selected-conversation-kind: "direct";
+
+    // The group card (overlay "group"): who's in the open group.
+    in property <[ListItem]> group-members;
+    in property <int> group-size;
+    in property <int> group-cap: 10;
+    // Bumped after each successful add, so the group card can clear its input.
+    in-out property <int> group-added;
     // A DM or group is a private text channel plus a private voice channel; the UI
     // shows both as one conversation. Files go to the first, calls and streams the second.
     in property <string> conversation-text-channel;
@@ -99,6 +108,9 @@ export global AppState {
     // Friends (contacts with key-transparency checks).
     in property <[ListItem]> contacts;
     in property <Gap> contacts-gap;
+    // Friend requests waiting for your answer, and yours waiting for theirs.
+    in property <[ListItem]> friend-requests;
+    in property <[ListItem]> sent-requests;
 
     // Onboarding: "welcome", "create", "phrase", "quiz", "restore", "unlock" or
     // "username" (claim one before using the app).
@@ -131,7 +143,7 @@ export global AppState {
     // This account's username, without @; empty until one is claimed.
     in property <string> username;
 
-    // The contact card (overlay "contact"): someone you have a DM with.
+    // The contact card (overlay "contact"): a friend, a request, or someone from a group.
     in property <string> contact-id;
     in property <string> contact-name;
     // Both people's safety numbers, to compare in person.
@@ -139,6 +151,8 @@ export global AppState {
     in property <bool> contact-verified;
     // Whether the key log's last check of them passed.
     in property <bool> contact-kt-ok;
+    // "friends", "sent", "received", "none", or "" while loading.
+    in property <string> contact-friend;
     // False while the card's contact is loading: nothing to verify yet.
     in property <bool> contact-loaded;
 
@@ -197,10 +211,17 @@ export global Backend {
     callback try-locked();
     callback attach-file(string);
     callback set-disappearing();
+    // "New message": one friend opens your DM with them.
     callback start-dm(string);
     // How many people a "New message" entry names.
     pure callback count-people(string) -> int;
+    // A group with friends: its name, and the people (usernames or account IDs).
     callback create-group(string, string);
+    // The open group: its card, renaming it, adding a friend, leaving.
+    callback open-group-info();
+    callback rename-group(string);
+    callback add-to-group(string);
+    callback leave-group();
 
     // Voice (the open voice channel, or a call in the open DM)
     callback start-call(bool);
@@ -217,8 +238,10 @@ export global Backend {
     callback create-channel(string, string, bool);
 
     // Friends
-    // Finds someone by @username (proof-checked) and opens a DM with them.
-    callback lookup-username(string);
+    // Finds someone by @username (proof-checked) and sends them a friend request.
+    callback send-friend-request(string);
+    callback accept-friend(string);
+    callback decline-friend(string);
     callback mark-verified(string);
     // Opens a contact's card (by account ID): safety number and verification.
     callback open-contact(string);
