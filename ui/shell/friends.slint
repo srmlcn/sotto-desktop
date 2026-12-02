@@ -21,20 +21,20 @@ export component FriendsView inherits Rectangle {
             spacing: 10px;
             alignment: start;
             Text { text: "Add a friend"; font-size: 16px; font-weight: 700; color: Theme.text; }
-            Muted { text: "Look someone up by username. Their key comes with a proof from the public key log, so nobody can hand you a fake key for them. Usernames arrive with that log; until then, paste a friend's account ID into \"Find or start a conversation\" to message them."; wrap: word-wrap; }
+            Muted { text: "Find someone by their exact username. Their key comes with a proof from the public key log, so nobody can hand you a fake key for them."; wrap: word-wrap; }
             HorizontalLayout {
                 spacing: 8px;
-                username := LineEdit { placeholder-text: "Username"; accepted => { Backend.lookup-username(self.text); } }
-                Btn { text: "Look up"; kind: "primary"; clicked => { Backend.lookup-username(username.text); } }
+                username := LineEdit { placeholder-text: "@username"; accepted => { Backend.lookup-username(self.text); } }
+                Btn { text: "Message"; kind: "primary"; clicked => { Backend.lookup-username(username.text); } }
             }
             Divider { }
             SectionLabel { text: "ALL FRIENDS"; }
             GapBanner { gap: AppState.contacts-gap; }
             ItemList {
                 items: AppState.contacts;
-                empty: "No friends yet.";
-                // Clicking an unverified friend marks them verified after an in-person check.
-                clicked(c) => { Backend.mark-verified(c.id); }
+                empty: "No friends yet. Message someone by username to add them.";
+                // Opens their card: safety number, and marking them verified.
+                clicked(c) => { Backend.open-contact(c.id); }
             }
         }
     }

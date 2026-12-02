@@ -1,6 +1,6 @@
 import { AboutSlint, LineEdit, Switch, ScrollView } from "std-widgets.slint";
 import { AppState, Backend } from "../state.slint";
-import { Avatar, Btn, Card, Divider, FieldLabel, GapBanner, IconBtn, ItemList, Muted, SectionLabel, Theme } from "../common.slint";
+import { Avatar, Btn, Card, Divider, FieldLabel, GapBanner, IconBtn, ItemList, Muted, Pill, SectionLabel, Theme } from "../common.slint";
 
 component NavRow inherits Rectangle {
     in property <string> id;
@@ -51,15 +51,15 @@ component Account inherits VerticalLayout {
             alignment: start;
             spacing: 8px;
             Btn { text: AppState.account-id-copied ? "Copied" : "Copy"; clicked => { Backend.copy-account-id(); } }
-            Muted { text: "Send it to a friend: they paste it into \"Find or start a conversation\" to message you."; font-size: 12px; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
+            Muted { text: "People usually find you by username; an account ID works too."; font-size: 12px; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
         }
     }
-    FieldLabel { text: "USERNAME (OPTIONAL)"; }
-    Muted { text: "Lets people find you. It's published to the public key log so nobody can swap your key."; font-size: 12px; }
+    FieldLabel { text: "USERNAME"; }
+    Muted { text: AppState.username != "" ? "You're @" + AppState.username + ". Changing it keeps your old name reserved for you for 30 days. It's published to the public key log, so nobody can point it at someone else." : "Pick one so people can find you. It's published to the public key log, so nobody can point it at someone else."; font-size: 12px; wrap: word-wrap; }
     HorizontalLayout {
         spacing: 8px;
-        username := LineEdit { placeholder-text: "Pick a username"; }
-        Btn { text: "Save"; kind: "primary"; clicked => { Backend.set-username(username.text); } }
+        username := LineEdit { placeholder-text: AppState.username != "" ? "New username" : "Pick a username"; }
+        Btn { text: AppState.username != "" ? "Change" : "Claim"; kind: "primary"; clicked => { Backend.set-username(username.text); } }
     }
     FieldLabel { text: "SAFETY NUMBER"; }
     Muted { text: AppState.safety-number != "" ? AppState.safety-number : "Appears once you have an identity. Compare it in person to verify each other."; font-family: AppState.safety-number != "" ? "DejaVu Sans Mono" : ""; }
@@ -137,6 +137,24 @@ component Privacy inherits VerticalLayout {
     HorizontalLayout { alignment: start; Btn { text: "Save"; kind: "primary"; clicked => { Backend.save-settings(previews.checked, relay.checked); } } }
 }
 
+component Safety inherits VerticalLayout {
+    spacing: 14px;
+    Heading { text: "Safety checks"; }
+    Muted { text: "Your app checks Sotto's server instead of trusting it: every key and username comes from a public log the server can't quietly change. These run in the background; run them now to see the results."; wrap: word-wrap; }
+    HorizontalLayout {
+        alignment: start;
+        Btn { text: AppState.trust-checks-running ? "Checking…" : "Run checks now"; kind: "primary"; clicked => { if (!AppState.trust-checks-running) { Backend.run-trust-checks(); } } }
+    }
+    for c in AppState.trust-checks: Card {
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: c.title; color: Theme.text; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
+            VerticalLayout { alignment: center; Pill { status: c.badge; } }
+        }
+        Muted { text: c.detail; font-size: 12px; wrap: word-wrap; }
+    }
+}
+
 component Server inherits VerticalLayout {
     spacing: 14px;
     Heading { text: "Server"; }
@@ -195,6 +213,7 @@ export component SettingsOverlay inherits Rectangle {
                     NavRow { id: "account"; text: "My account"; }
                     NavRow { id: "devices"; text: "Devices"; }
                     NavRow { id: "privacy"; text: "Privacy"; }
+                    NavRow { id: "safety"; text: "Safety checks"; }
                     SectionLabel { text: "APP SETTINGS"; height: 32px; vertical-alignment: bottom; }
                     NavRow { id: "server"; text: "Server"; }
                     NavRow { id: "backup"; text: "Backup"; }
@@ -213,6 +232,7 @@ export component SettingsOverlay inherits Rectangle {
                         if AppState.settings-section == "account": Account { }
                         if AppState.settings-section == "devices": Devices { }
                         if AppState.settings-section == "privacy": Privacy { }
+                        if AppState.settings-section == "safety": Safety { }
                         if AppState.settings-section == "server": Server { }
                         if AppState.settings-section == "backup": Backup { }
                         if AppState.settings-section == "about": About { }

@@ -90,17 +90,25 @@ sotto-server keygen --out backup-key
 
 Each prints a pin. Then:
 
-1. Copy `live-key/tls-key.pem` into the server's `--data-dir`.
+1. Copy `live-key/tls-key.pem` and `live-key/kt-signing.key` into the server's
+   `--data-dir`. The second signs the key log; the server keeps the log itself in
+   `kt-log.jsonl` next to it. Back those two up together, continuously: a server
+   that loses its log, or its log key, looks to every client exactly like a server
+   rewriting history, and every client warns.
 2. Move `backup-key/` to the flash drive and delete it from the machine. Keep the
    drive somewhere safe; a second copy in another place is a good idea.
 3. Put both pins in `PRODUCTION_PINS` and the host in `PRODUCTION_HOST`, and release.
 
-The pins are public; only the `tls-key.pem` files are secret.
+The pins are public; the `tls-key.pem` and `kt-signing.key` files are secret.
 
 ### Rotating (live key lost, leaked, or due for replacement)
 
 1. Put the backup's `tls-key.pem` on the server and restart it. Every released app
-   already trusts it, so nobody is locked out.
+   already trusts it, so nobody is locked out. Keep the server's existing
+   `kt-signing.key` and `kt-log.jsonl`; don't use the backup's `kt-signing.key`, since
+   a new log key makes every client warn. (If the log key itself leaked, an attacker
+   could sign a forked log, but clients that compare heads with each other still
+   catch the fork; replacing the log key is a separate, visible reset.)
 2. On your own machine, make a new backup: `sotto-server keygen --out backup-key-2`,
    and move it to the flash drive.
 3. Change `PRODUCTION_PINS` to the old backup (now live) and the new backup. Drop

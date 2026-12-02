@@ -3,7 +3,7 @@
 
 use slint::SharedString;
 use sotto_core::types::*;
-use sotto_core::CoreError;
+use sotto_core::{short_account, CoreError};
 
 use crate::{ChatMessage, Gap, ListItem};
 
@@ -145,9 +145,9 @@ pub fn conversation_item(c: &ConversationSummary) -> ListItem {
 }
 
 /// A message from the core as a chat row. `me` is this account's ID, so its own
-/// messages say "You" and show their delivery status. Times are UTC hours and minutes
-/// for now.
-pub fn chat_message(m: &Message, me: &str) -> ChatMessage {
+/// messages say "You" and show their delivery status; other people show as their
+/// username when `contacts` knows it. Times are UTC hours and minutes for now.
+pub fn chat_message(m: &Message, me: &str, contacts: &[Contact]) -> ChatMessage {
     let body = match &m.body {
         MessageBody::Text { text } | MessageBody::System { text } => text.clone(),
         MessageBody::File { name, size, .. } => format!("📎 {name} ({})", human_size(*size)),
@@ -155,7 +155,13 @@ pub fn chat_message(m: &Message, me: &str) -> ChatMessage {
     let author = match &m.sender {
         None => "Sotto".to_owned(),
         Some(a) if !me.is_empty() && a.as_str() == me => "You".to_owned(),
-        Some(a) => sotto_core::short_account(a),
+        Some(a) => {
+            let username = contacts
+                .iter()
+                .find(|c| &c.account == a)
+                .and_then(|c| c.username.as_deref());
+            sotto_core::display_name(a, username)
+        }
     };
     let (tag, tag_status) = match m.delivery {
         None => ("", ""),
@@ -225,18 +231,43 @@ pub fn channel_item(c: &Channel) -> ListItem {
 }
 
 pub fn contact_item(c: &Contact) -> ListItem {
-    let title = c.username.clone().unwrap_or_else(|| c.account.0.clone());
-    let proof = if c.kt_ok {
-        "Log proof OK"
+    let title = c
+        .username
+        .as_ref()
+        .map_or_else(|| short_account(&c.account), |u| format!("@{u}"));
+    let badge = if !c.kt_ok {
+        "Check failed"
+    } else if c.verified {
+        "Verified"
     } else {
-        "Log proof failed"
+        ""
     };
     item(
         c.account.as_str(),
         title,
-        proof,
-        if c.verified { "Verified" } else { "" },
+        if c.kt_ok { "In the key log" } else { "" },
+        badge,
     )
+}
+
+/// One safety check for Settings → Safety checks.
+pub fn trust_check_item(c: &TrustCheck) -> ListItem {
+    let badge = match c.result {
+        CheckResult::Pass => "pass",
+        CheckResult::Fail => "fail",
+        CheckResult::NotRun => "notRun",
+    };
+    let detail = match &c.detail {
+        Some(d) => format!("{} {}", c.claim, sentence(d)),
+        None => c.claim.clone(),
+    };
+    ListItem {
+        id: c.name.clone().into(),
+        title: c.name.clone().into(),
+        detail: detail.into(),
+        badge: badge.into(),
+        initial: SharedString::new(),
+    }
 }
 
 pub fn device_item(d: &Device) -> ListItem {
@@ -438,19 +469,26 @@ mod tests {
             body: MessageBody::Text { text: "hi".into() },
             delivery: Some(DeliveryStatus::Delivered),
         };
-        let row = chat_message(&m, &me);
+        let row = chat_message(&m, &me, &[]);
         assert_eq!(
             (row.author.as_str(), row.tag.as_str(), row.retry),
             ("You", "Delivered", false)
         );
         assert_eq!(row.time, "01:30");
         m.delivery = Some(DeliveryStatus::Failed);
-        assert!(chat_message(&m, &me).retry);
-        m.sender = Some(them);
+        assert!(chat_message(&m, &me, &[]).retry);
+        m.sender = Some(them.clone());
         m.delivery = None;
-        let row = chat_message(&m, &me);
+        let row = chat_message(&m, &me, &[]);
         assert_eq!(row.author, "bbbbbbbbbbbb…");
         assert_eq!(row.tag, "");
+        let bob = Contact {
+            account: them,
+            username: Some("bob".into()),
+            verified: false,
+            kt_ok: true,
+        };
+        assert_eq!(chat_message(&m, &me, &[bob]).author, "@bob");
     }
 
     #[test]

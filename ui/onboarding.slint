@@ -175,6 +175,30 @@ component Unlock inherits VerticalLayout {
     }
 }
 
+component PickUsername inherits VerticalLayout {
+    spacing: 10px;
+    Title { text: "Pick your username"; }
+    Muted {
+        text: "It's how people find you. It goes into Sotto's public key log with your key, so nobody, us included, can quietly point it at someone else.";
+        horizontal-alignment: center;
+    }
+    FieldLabel { text: "USERNAME"; }
+    name := LineEdit {
+        placeholder-text: "3 to 32 letters, digits, _ or .";
+        init => { self.focus(); }
+        accepted => { if (!AppState.onboarding-busy) { Backend.set-username(self.text); } }
+    }
+    Muted { text: "You can change it later. Your old name stays reserved for you for 30 days."; font-size: 12px; }
+    Action {
+        text: AppState.onboarding-busy ? "Claiming…" : "Claim username";
+        clicked => { if (!AppState.onboarding-busy) { Backend.set-username(name.text); } }
+    }
+    HorizontalLayout {
+        alignment: center;
+        Btn { text: "Not now"; kind: "ghost"; clicked => { if (!AppState.onboarding-busy) { Backend.skip-username(); } } }
+    }
+}
+
 // Full-window onboarding shown before the chat shell: create, back up, restore, unlock.
 export component Onboarding inherits Rectangle {
     background: Theme.rail;
@@ -198,6 +222,7 @@ export component Onboarding inherits Rectangle {
                     if AppState.onboarding-step == "quiz": Quiz { }
                     if AppState.onboarding-step == "restore": Restore { }
                     if AppState.onboarding-step == "unlock": Unlock { }
+                    if AppState.onboarding-step == "username": PickUsername { }
                 }
             }
         }
