@@ -908,7 +908,11 @@ fn wire(ui: &AppWindow, b: &Bridge) {
                 c.start_dm(account).await
             },
             move |ui, conv| {
-                close_overlay(ui);
+                // Only the dialog this came from: the user may have opened another since.
+                let state = ui.global::<AppState>();
+                if state.get_overlay() == "new-dm" {
+                    close_overlay(ui);
+                }
                 b2.remember(&conv);
                 b2.select_conversation(conv.id.0, conv.title);
             },
