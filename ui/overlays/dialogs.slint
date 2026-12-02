@@ -65,6 +65,32 @@ export component NewChannel inherits Dialog {
     }
 }
 
+// One dialog for new chats: one person starts a DM; more people will make a group
+// once groups land (milestone 5), so for now that says so instead of failing.
+export component NewDm inherits Dialog {
+    title: "New message";
+    subtitle: "Add people by account ID. They find theirs in Settings → My account.";
+    property <int> count: Backend.count-people(who.text);
+    FieldLabel { text: "PEOPLE"; }
+    who := LineEdit {
+        placeholder-text: "Account IDs, separated by spaces or commas";
+        init => { self.focus(); }
+        accepted => { if root.count == 1 { Backend.start-dm(self.text); } }
+    }
+    if root.count > 1: Muted {
+        text: "Group chats arrive in a later update. For now, add one person to start a direct message.";
+        color: Theme.danger;
+    }
+    Actions {
+        Btn { text: "Cancel"; kind: "ghost"; clicked => { AppState.overlay = ""; } }
+        if root.count <= 1: Btn {
+            text: "Start";
+            kind: "primary";
+            clicked => { if root.count == 1 { Backend.start-dm(who.text); } }
+        }
+    }
+}
+
 export component NewGroup inherits Dialog {
     title: "New group";
     subtitle: "Up to 100 people. Everyone sees when someone joins or adds a device.";

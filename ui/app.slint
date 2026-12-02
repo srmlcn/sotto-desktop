@@ -9,7 +9,7 @@ import { ChatView } from "shell/chat.slint";
 import { VoiceView } from "shell/voice.slint";
 import { FriendsView } from "shell/friends.slint";
 import { SettingsOverlay } from "overlays/settings.slint";
-import { Attach, GoLive, NewChannel, NewCommunity, NewGroup } from "overlays/dialogs.slint";
+import { Attach, GoLive, NewChannel, NewCommunity, NewDm, NewGroup } from "overlays/dialogs.slint";
 
 export { AppState, Alert, Backend }
 
@@ -85,6 +85,7 @@ export component AppWindow inherits Window {
     if AppState.overlay == "settings": SettingsOverlay { width: root.width; height: root.height; }
     if AppState.overlay == "new-community": NewCommunity { width: root.width; height: root.height; }
     if AppState.overlay == "new-channel": NewChannel { width: root.width; height: root.height; }
+    if AppState.overlay == "new-dm": NewDm { width: root.width; height: root.height; }
     if AppState.overlay == "new-group": NewGroup { width: root.width; height: root.height; }
     if AppState.overlay == "attach": Attach { width: root.width; height: root.height; }
     if AppState.overlay == "go-live": GoLive { width: root.width; height: root.height; }

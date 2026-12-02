@@ -48,7 +48,7 @@ component HomeColumn inherits VerticalLayout {
             text: "+";
             font-size: 16px;
             color: Theme.muted;
-            TouchArea { mouse-cursor: pointer; clicked => { AppState.overlay = "new-group"; } }
+            TouchArea { mouse-cursor: pointer; clicked => { AppState.overlay = "new-dm"; } }
         }
     }
     GapBanner { gap: AppState.conversations-gap; }
@@ -60,7 +60,7 @@ component HomeColumn inherits VerticalLayout {
     }
     if AppState.conversations.length == 0: VerticalLayout {
         padding: 8px;
-        Empty { text: "No conversations yet. Paste a friend's account ID above to start one."; font-size: 12px; }
+        Empty { text: "No conversations yet. Press + above, or paste a friend's account ID into the search box."; font-size: 12px; }
     }
 }
 
