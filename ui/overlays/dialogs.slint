@@ -1,4 +1,4 @@
-import { CheckBox, ComboBox, LineEdit } from "std-widgets.slint";
+import { CheckBox, ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
 import { AppState, Backend } from "../state.slint";
 import { Btn, Divider, FieldLabel, ItemList, Muted, Theme } from "../common.slint";
 
@@ -148,10 +148,15 @@ export component GroupCard inherits Dialog {
         Btn { text: "Add"; kind: "primary"; clicked => { Backend.add-to-group(add.text); } }
     }
     FieldLabel { text: "MEMBERS"; }
-    ItemList {
-        items: AppState.group-members;
-        empty: "Loading…";
-        clicked(m) => { if m.badge != "You" { Backend.open-contact(m.id); } }
+    // Up to 10 members: show three and a half rows and scroll the rest, so the
+    // buttons below stay on screen in a small window.
+    ScrollView {
+        height: min(max(AppState.group-members.length, 1) * 46px, 161px);
+        ItemList {
+            items: AppState.group-members;
+            empty: "Loading…";
+            clicked(m) => { if m.badge != "You" { Backend.open-contact(m.id); } }
+        }
     }
     Actions {
         Btn { text: "Leave group"; kind: "danger"; clicked => { Backend.leave-group(); } }

@@ -242,6 +242,10 @@ impl Bridge {
                 {
                     st.set_selected_conversation_title(open.title.clone().into());
                 }
+                // Someone else may have joined or left while the group card is open.
+                if st.get_overlay() == "group" {
+                    b.load_group_members();
+                }
                 st.set_conversations(model(list.iter().map(conversation_item)))
             },
             |st, g| st.set_conversations_gap(g),
@@ -359,6 +363,25 @@ impl Bridge {
         });
         if friends {
             self.open_friends();
+        }
+        let card = self
+            .state(|st| (st.get_overlay() == "contact").then(|| st.get_contact_id().to_string()));
+        if let Some(id) = card {
+            self.load(
+                |c| async move { c.contacts().await },
+                move |ui, list| {
+                    let st = ui.global::<AppState>();
+                    if st.get_overlay() != "contact" || st.get_contact_id() != id.as_str() {
+                        return;
+                    }
+                    let friend = list
+                        .iter()
+                        .find(|c| c.account.as_str() == id)
+                        .map_or(FriendState::None, |c| c.friend);
+                    st.set_contact_friend(friend_text(friend).into());
+                },
+                |_, _| {},
+            );
         }
         self.load_conversations_if_home();
     }
