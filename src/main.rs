@@ -520,7 +520,10 @@ impl Bridge {
 
     /// Settings → Safety checks: runs them all now against the server.
     fn run_trust_checks(&self) {
-        self.state(|st| st.set_trust_checks_running(true));
+        let me = self.state(|st| {
+            st.set_trust_checks_running(true);
+            st.get_account_id().to_string()
+        });
         let core = self.core.clone();
         let ui = self.ui.clone();
         self.rt.spawn(async move {
@@ -528,6 +531,10 @@ impl Bridge {
             let _ = ui.upgrade_in_event_loop(move |ui| {
                 let st = ui.global::<AppState>();
                 st.set_trust_checks_running(false);
+                // Results from an account that has since been locked or removed.
+                if st.get_account_id() != me.as_str() {
+                    return;
+                }
                 match res {
                     Ok(list) => st.set_trust_checks(model(list.iter().map(trust_check_item))),
                     // Looking around without an account: nothing to check.
@@ -582,10 +589,17 @@ impl Bridge {
     /// Opens a contact's card: their name, safety number and verification.
     fn open_contact(&self, id: String) {
         let account = AccountId::new(id.clone());
-        self.state(|st| {
-            st.set_contact_id(id.into());
+        let me = self.state(|st| {
+            // Start blank, so nothing from a card opened before shows (or gets
+            // verified) while this one loads.
+            st.set_contact_id(id.clone().into());
+            st.set_contact_name("…".into());
             st.set_contact_safety("…".into());
+            st.set_contact_verified(false);
+            st.set_contact_kt_ok(true);
+            st.set_contact_loaded(false);
             st.set_overlay("contact".into());
+            st.get_account_id().to_string()
         });
         let a = account.clone();
         self.act(
@@ -595,6 +609,13 @@ impl Bridge {
             },
             move |ui, (contact, number): (Option<Contact>, String)| {
                 let st = ui.global::<AppState>();
+                // Only if the card is still this contact's, in the same account.
+                if st.get_overlay() != "contact"
+                    || st.get_contact_id() != id.as_str()
+                    || st.get_account_id() != me.as_str()
+                {
+                    return;
+                }
                 let name = contact
                     .as_ref()
                     .and_then(|c| c.username.clone())
@@ -603,6 +624,7 @@ impl Bridge {
                 st.set_contact_verified(contact.as_ref().is_some_and(|c| c.verified));
                 st.set_contact_kt_ok(contact.as_ref().is_none_or(|c| c.kt_ok));
                 st.set_contact_safety(number.into());
+                st.set_contact_loaded(true);
             },
         );
     }
@@ -1176,7 +1198,10 @@ fn wire(ui: &AppWindow, b: &Bridge) {
         b.act(
             move |c| async move { c.mark_verified(account).await },
             move |ui, ()| {
-                ui.global::<AppState>().set_contact_verified(true);
+                let st = ui.global::<AppState>();
+                if st.get_contact_id() == id.as_str() {
+                    st.set_contact_verified(true);
+                }
                 if b2.state(|st| st.get_home_tab() == "friends") {
                     b2.open_friends();
                 }
@@ -1335,6 +1360,15 @@ fn clear_account(st: &AppState) {
     st.set_account_id(SharedString::new());
     st.set_safety_number(SharedString::new());
     st.set_devices(model(std::iter::empty()));
+    st.set_username(SharedString::new());
+    st.set_contacts(model(std::iter::empty()));
+    st.set_contact_id(SharedString::new());
+    st.set_contact_name(SharedString::new());
+    st.set_contact_safety(SharedString::new());
+    st.set_contact_verified(false);
+    st.set_contact_kt_ok(true);
+    st.set_contact_loaded(false);
+    st.set_trust_checks(model(std::iter::empty()));
 }
 
 fn set_call(ui: &AppWindow, call: CallInfo) {

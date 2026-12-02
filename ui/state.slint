@@ -139,6 +139,8 @@ export global AppState {
     in property <bool> contact-verified;
     // Whether the key log's last check of them passed.
     in property <bool> contact-kt-ok;
+    // False while the card's contact is loading: nothing to verify yet.
+    in property <bool> contact-loaded;
 
     // Settings → Safety checks: title is the check, detail what it proves and found,
     // badge "pass", "fail" or "notRun".
