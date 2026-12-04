@@ -85,15 +85,15 @@ pub const CHANNELS: &[ShowChannel] = &[
         voice: false,
         topic: "Private one-to-one chat",
         feature: Some(Feature::DirectMessages),
-        pitch: "Message anyone, privately. Every DM is its own encrypted group, with no one in between, including us.",
+        pitch: "Message your friends, privately. Every DM is its own encrypted group, with no one in between, including us. Strangers can send you a friend request, never a message.",
         demo: Some(Demo::SendText),
     },
     ShowChannel {
         slug: "groups",
         voice: false,
-        topic: "Group chats for up to 100 people",
+        topic: "Group chats with up to 10 friends",
         feature: Some(Feature::Groups),
-        pitch: "Group chats for up to 100 people. Everyone sees when someone joins or adds a device, so nobody can be slipped in quietly.",
+        pitch: "Group chats with up to 10 people. Anyone in a group can add a friend or rename it, nobody can remove anyone, and everyone sees who joins or leaves, so nobody can be slipped in quietly. Bigger crowds belong in a community.",
         demo: Some(Demo::CreateGroup),
     },
     ShowChannel {
@@ -339,7 +339,8 @@ fn preview(ch: &ShowChannel) -> Vec<ChatMessage> {
     let body = match f.status {
         FeatureStatus::NotStarted => "Still being designed. Press \"Try it anyway\" to see what the app does today.",
         FeatureStatus::Stub => "Not live yet, but the app is already built for it. Press \"Try it anyway\" to make the real call and see the answer.",
-        _ if f.id == Feature::DirectMessages => "It's live. Go Home (top of the rail) and type a friend's @username into \"Find or start a conversation\". Every username comes from the public key log, so nobody can slip you someone else's key.",
+        _ if f.id == Feature::DirectMessages => "It's live. Go Home (top of the rail), open Friends and send a friend request by @username. Once they accept, you can message each other. Every username comes from the public key log, so nobody can slip you someone else's key.",
+        _ if f.id == Feature::Groups => "It's live. Go Home, press + next to Direct messages and add two or more friends by @username. The server can't tell who sent what in a group: messages carry no sender on the outside.",
         _ => "It's live. Try it in any community.",
     };
     out.push(post(body, tag, key));
@@ -375,7 +376,14 @@ mod tests {
             .iter()
             .any(|m| m.body.contains("@username")));
         let groups = channel("sotto/groups").unwrap();
-        assert_eq!(groups.locked_until().as_deref(), Some("milestone 5"));
+        assert!(
+            groups.locked_until().is_none(),
+            "groups are live in milestone 5"
+        );
+        assert!(channel("sotto/file-sharing")
+            .unwrap()
+            .locked_until()
+            .is_some());
         assert!(channel("sotto/welcome").unwrap().locked_until().is_none());
     }
 

@@ -31,14 +31,18 @@ slint::include_modules!();
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// A conversation's text channel, voice channel, and whether it's a group.
+type ConversationChannels = (ChannelId, ChannelId, bool);
+
 /// Bridges UI callbacks to core calls. Cheap to clone into every callback.
 #[derive(Clone)]
 struct Bridge {
     core: Arc<Core>,
     rt: tokio::runtime::Handle,
     ui: slint::Weak<AppWindow>,
-    /// Each DM's or group's text and voice channel, by conversation id.
-    conversations: Arc<Mutex<HashMap<String, (ChannelId, ChannelId)>>>,
+    /// Each DM's or group's text and voice channel, and whether it's a group, by
+    /// conversation id.
+    conversations: Arc<Mutex<HashMap<String, ConversationChannels>>>,
     /// The new identity between creation and the check: its words (for Copy and for
     /// checking what the user types) and the positions the core asks to confirm.
     pending: Arc<Mutex<Option<NewIdentity>>>,
@@ -230,8 +234,19 @@ impl Bridge {
                 for conv in &list {
                     b.remember(conv);
                 }
-                ui.global::<AppState>()
-                    .set_conversations(model(list.iter().map(conversation_item)))
+                let st = ui.global::<AppState>();
+                // A group renamed by someone else keeps its open header current.
+                if let Some(open) = list
+                    .iter()
+                    .find(|c| c.id.as_str() == st.get_selected_conversation().as_str())
+                {
+                    st.set_selected_conversation_title(open.title.clone().into());
+                }
+                // Someone else may have joined or left while the group card is open.
+                if st.get_overlay() == "group" {
+                    b.load_group_members();
+                }
+                st.set_conversations(model(list.iter().map(conversation_item)))
             },
             |st, g| st.set_conversations_gap(g),
         );
@@ -311,11 +326,83 @@ impl Bridge {
         self.load(
             |c| async move { c.contacts().await },
             |ui, list| {
-                ui.global::<AppState>()
-                    .set_contacts(model(list.iter().map(contact_item)))
+                let st = ui.global::<AppState>();
+                let with = |f: FriendState| {
+                    model(list.iter().filter(move |c| c.friend == f).map(contact_item))
+                };
+                st.set_contacts(with(FriendState::Friends));
+                st.set_friend_requests(with(FriendState::RequestReceived));
+                st.set_sent_requests(with(FriendState::RequestSent));
             },
             |st, g| st.set_contacts_gap(g),
         );
+    }
+
+    /// The open group's card: who's in it.
+    fn load_group_members(&self) {
+        let id = self.state(|st| st.get_selected_conversation().to_string());
+        let me = self.state(|st| st.get_account_id().to_string());
+        let open = id.clone();
+        self.act(
+            move |c| async move { c.group_members(ConversationId::new(id)).await },
+            move |ui, members| {
+                let st = ui.global::<AppState>();
+                if st.get_selected_conversation() != open.as_str() {
+                    return;
+                }
+                st.set_group_size(i32::try_from(members.len()).unwrap_or(i32::MAX));
+                st.set_group_members(model(members.iter().map(|m| member_item(m, &me))));
+            },
+        );
+    }
+
+    /// Something about friends changed: refresh the Friends view if it's open.
+    fn on_contacts_event(&self) {
+        let friends = self.state(|st| {
+            st.get_view() == "app" && st.get_mode() == "home" && st.get_home_tab() == "friends"
+        });
+        if friends {
+            self.open_friends();
+        }
+        let card = self
+            .state(|st| (st.get_overlay() == "contact").then(|| st.get_contact_id().to_string()));
+        if let Some(id) = card {
+            self.load(
+                |c| async move { c.contacts().await },
+                move |ui, list| {
+                    let st = ui.global::<AppState>();
+                    if st.get_overlay() != "contact" || st.get_contact_id() != id.as_str() {
+                        return;
+                    }
+                    let friend = list
+                        .iter()
+                        .find(|c| c.account.as_str() == id)
+                        .map_or(FriendState::None, |c| c.friend);
+                    st.set_contact_friend(friend_text(friend).into());
+                },
+                |_, _| {},
+            );
+        }
+        self.load_conversations_if_home();
+    }
+
+    /// A conversation went away (left, or a request declined): close it if it's open.
+    fn on_conversation_removed(&self, id: &ConversationId) {
+        let open = self.state(|st| st.get_selected_conversation() == id.as_str());
+        if open {
+            self.state(|st| {
+                st.set_selected_conversation(SharedString::new());
+                st.set_selected_conversation_title(SharedString::new());
+                st.set_messages(model(std::iter::empty()));
+                if st.get_overlay() == "group" {
+                    st.set_overlay(SharedString::new());
+                }
+            });
+            if self.state(|st| st.get_mode() == "home") {
+                self.open_friends();
+            }
+        }
+        self.load_conversations_if_home();
     }
 
     /// The communities rail: the built-in Sotto community, then the user's own.
@@ -459,19 +546,24 @@ impl Bridge {
     fn remember(&self, conv: &ConversationSummary) {
         self.conversations.lock().expect("lock").insert(
             conv.id.0.clone(),
-            (conv.text_channel.clone(), conv.voice_channel.clone()),
+            (
+                conv.text_channel.clone(),
+                conv.voice_channel.clone(),
+                conv.kind == ConversationKind::Group,
+            ),
         );
     }
 
     fn select_conversation(&self, id: String, title: String) {
-        let (text, voice) = self
+        let (text, voice, group) = self
             .conversations
             .lock()
             .expect("lock")
             .get(&id)
             .cloned()
-            .unwrap_or_else(|| (ChannelId::new(""), ChannelId::new("")));
+            .unwrap_or_else(|| (ChannelId::new(""), ChannelId::new(""), false));
         self.state(|st| {
+            st.set_selected_conversation_kind(if group { "group" } else { "direct" }.into());
             st.set_conversation_text_channel(text.0.into());
             st.set_conversation_voice_channel(voice.0.into());
             st.set_streams(model(std::iter::empty()));
@@ -597,6 +689,7 @@ impl Bridge {
             st.set_contact_safety("…".into());
             st.set_contact_verified(false);
             st.set_contact_kt_ok(true);
+            st.set_contact_friend("".into());
             st.set_contact_loaded(false);
             st.set_overlay("contact".into());
             st.get_account_id().to_string()
@@ -623,6 +716,9 @@ impl Bridge {
                 st.set_contact_name(name.into());
                 st.set_contact_verified(contact.as_ref().is_some_and(|c| c.verified));
                 st.set_contact_kt_ok(contact.as_ref().is_none_or(|c| c.kt_ok));
+                st.set_contact_friend(
+                    friend_text(contact.as_ref().map_or(FriendState::None, |c| c.friend)).into(),
+                );
                 st.set_contact_safety(number.into());
                 st.set_contact_loaded(true);
             },
@@ -713,8 +809,8 @@ fn show_alert(ui: &AppWindow, err: &CoreError) {
         }
         CoreError::InvalidState { message } => {
             alert.set_not_implemented(false);
-            alert.set_eyebrow("NOT RIGHT NOW".into());
-            alert.set_title("That can't happen yet".into());
+            alert.set_eyebrow("CAN'T DO THAT".into());
+            alert.set_title("That didn't go through".into());
             alert.set_body(sentence(message).into());
             alert.set_operation(SharedString::new());
         }
@@ -754,6 +850,16 @@ fn show_alert(ui: &AppWindow, err: &CoreError) {
         }
     }
     alert.set_open(true);
+}
+
+/// The account someone typed: a pasted account ID, or a username checked against the
+/// key log.
+async fn resolve(c: &Core, who: String) -> Result<AccountId, CoreError> {
+    if looks_like_account_id(&who) {
+        Ok(AccountId::new(who.trim().to_ascii_lowercase()))
+    } else {
+        Ok(c.lookup_username(who).await?.account)
+    }
 }
 
 fn close_overlay(ui: &AppWindow) {
@@ -1015,19 +1121,14 @@ fn wire(ui: &AppWindow, b: &Bridge) {
         let mut named = people(&who);
         if named.len() != 1 {
             return b.alert(CoreError::invalid_input(
-                "group chats arrive in a later update; start a direct message with one person",
+                "to message more than one friend, give the group a name and create it",
             ));
         }
         let who = named.remove(0);
         let b2 = b.clone();
         b.act(
             move |c| async move {
-                // A username (checked against the key log), or a pasted account ID.
-                let account = if looks_like_account_id(&who) {
-                    AccountId::new(who.trim().to_ascii_lowercase())
-                } else {
-                    c.lookup_username(who).await?.account
-                };
+                let account = resolve(&c, who).await?;
                 c.start_dm(account).await
             },
             move |ui, conv| {
@@ -1041,18 +1142,76 @@ fn wire(ui: &AppWindow, b: &Bridge) {
             },
         );
     });
-    on!(on_create_group, |b, name, members| b.act(
-        move |c| async move {
-            let name = if name.trim().is_empty() {
-                "New group".to_owned()
-            } else {
-                name
-            };
-            c.create_group(name, words(&members).into_iter().map(AccountId).collect())
-                .await
-        },
-        |ui, _| close_overlay(ui),
-    ));
+    on!(on_create_group, |b, name, members| {
+        let b2 = b.clone();
+        b.act(
+            move |c| async move {
+                let mut accounts = Vec::new();
+                for who in people(&members) {
+                    accounts.push(resolve(&c, who).await?);
+                }
+                c.create_group(name, accounts).await
+            },
+            move |ui, conv| {
+                if ui.global::<AppState>().get_overlay() == "new-dm" {
+                    close_overlay(ui);
+                }
+                b2.remember(&conv);
+                b2.select_conversation(conv.id.0, conv.title);
+            },
+        );
+    });
+    on!(on_open_group_info, |b| {
+        b.state(|st| {
+            st.set_group_members(model(std::iter::empty()));
+            st.set_overlay("group".into());
+        });
+        b.load_group_members();
+    });
+    on!(on_rename_group, |b, name| {
+        let id = b.state(|st| ConversationId::new(st.get_selected_conversation()));
+        let b2 = b.clone();
+        b.act(
+            move |c| async move { c.rename_group(id, name).await },
+            move |ui, conv| {
+                let st = ui.global::<AppState>();
+                if st.get_selected_conversation() == conv.id.as_str() {
+                    st.set_selected_conversation_title(conv.title.into());
+                }
+                b2.load_conversations();
+                b2.load_dm_messages();
+            },
+        );
+    });
+    on!(on_add_to_group, |b, who| {
+        let id = b.state(|st| ConversationId::new(st.get_selected_conversation()));
+        let b2 = b.clone();
+        b.act(
+            move |c| async move {
+                let account = resolve(&c, who.trim().to_owned()).await?;
+                c.add_member(id, account).await
+            },
+            move |ui, ()| {
+                let st = ui.global::<AppState>();
+                st.set_group_added(st.get_group_added() + 1);
+                b2.load_group_members();
+                b2.load_conversations();
+                b2.load_dm_messages();
+            },
+        );
+    });
+    on!(on_leave_group, |b| {
+        let id = b.state(|st| ConversationId::new(st.get_selected_conversation()));
+        let b2 = b.clone();
+        let gone = id.clone();
+        b.act(
+            move |c| async move { c.leave_group(id).await },
+            move |ui, ()| {
+                close_overlay(ui);
+                b2.on_conversation_removed(&gone);
+            },
+        );
+    });
 
     // Voice: a DM call from the chat header, or the open voice channel.
     on_raw!(on_start_call, |b, video| {
@@ -1185,11 +1344,32 @@ fn wire(ui: &AppWindow, b: &Bridge) {
     });
 
     // Friends
-    on!(on_lookup_username, |b, username| {
+    on!(on_send_friend_request, |b, who| {
         let b2 = b.clone();
         b.act(
-            move |c| async move { c.lookup_username(username).await },
-            move |_, contact| b2.message(contact.account),
+            move |c| async move {
+                let account = resolve(&c, who.trim().to_owned()).await?;
+                c.send_friend_request(account).await
+            },
+            move |_, _| b2.open_friends(),
+        );
+    });
+    on!(on_accept_friend, |b, id| {
+        let b2 = b.clone();
+        b.act(
+            move |c| async move { c.accept_friend_request(AccountId::new(id)).await },
+            move |_, conv| {
+                b2.remember(&conv);
+                b2.open_friends();
+                b2.load_conversations();
+            },
+        );
+    });
+    on!(on_decline_friend, |b, id| {
+        let b2 = b.clone();
+        b.act(
+            move |c| async move { c.decline_friend_request(AccountId::new(id)).await },
+            move |_, ()| b2.open_friends(),
         );
     });
     on!(on_mark_verified, |b, id| {
@@ -1209,7 +1389,26 @@ fn wire(ui: &AppWindow, b: &Bridge) {
         );
     });
     on!(on_open_contact, |b, id| b.open_contact(id));
-    on!(on_message_contact, |b, id| b.message(AccountId::new(id)));
+    on!(on_message_contact, |b, id| {
+        let friends = b.state(|st| st.get_contact_friend() == "friends");
+        if friends {
+            b.message(AccountId::new(id));
+        } else {
+            let b2 = b.clone();
+            b.act(
+                move |c| async move { c.send_friend_request(AccountId::new(id)).await },
+                move |ui, contact| {
+                    let st = ui.global::<AppState>();
+                    if st.get_contact_id() == contact.account.as_str() {
+                        st.set_contact_friend(friend_text(contact.friend).into());
+                    }
+                    if b2.state(|st| st.get_home_tab() == "friends") {
+                        b2.open_friends();
+                    }
+                },
+            );
+        }
+    });
     on!(on_run_trust_checks, |b| b.run_trust_checks());
 
     // Settings
@@ -1320,6 +1519,8 @@ fn pump_events(b: &Bridge) {
                     b2.on_messaging_event(None)
                 }
                 CoreEvent::ConversationChanged { .. } => b2.load_conversations_if_home(),
+                CoreEvent::ConversationRemoved { id } => b2.on_conversation_removed(&id),
+                CoreEvent::ContactsChanged => b2.on_contacts_event(),
                 CoreEvent::ConnectionChanged { connected, detail } => {
                     let st = ui.global::<AppState>();
                     st.set_connection_status(connection_text(connected, detail.as_deref()).into());

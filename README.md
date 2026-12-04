@@ -5,7 +5,33 @@ The Sotto desktop app: a native [Slint](https://slint.dev) UI over
 webview and no JavaScript toolchain. Sotto is end-to-end encrypted chat whose promise is
 "we run the servers and we provably can't read anything."
 
-## Status: milestone 4 (key transparency)
+## Status: milestone 5 (friends and groups)
+
+Friends, group chats, and a server that can't tell who sent what.
+
+- **Friends only.** Home → Friends → type `@name` → **Send friend request**. The request
+  carries no text; they see it under Friend requests and can **Accept** or **Decline**
+  (declining is silent, they aren't told). Only friends can message each other, so a
+  stranger can't reach you. You can send 20 requests a day, and one person can receive
+  50 a day.
+- **Group chats of up to 10 people.** Press **+** next to Direct messages and list two or
+  more friends to start a group. Anyone in a group can rename it or add a friend of
+  theirs from the group card (👥 in the chat header). Nobody can remove anyone; you can
+  only leave yourself. An 11th person is refused.
+- **Sealed sender.** Messages, receipts and group changes go to the server with no sign-in
+  and no sender. Each device hands its friends and group mates a delivery token inside
+  the encrypted conversation, and the server only checks that token. Friend requests are
+  the one thing sent signed in, so the server can rate-limit them; the debug view counts
+  both kinds.
+- **Offline catch-up.** Someone who was offline while people joined, left or renamed the
+  group gets every change and message in order when they come back.
+
+![Friend requests](docs/friends-requests.png)
+![Starting a group](docs/group-new.png)
+![A group chat](docs/group-chat.png)
+![The group card](docs/group-card.png)
+
+## Milestone 4: key transparency
 
 Usernames and a public key log. Every device key and every username goes into an
 append-only log on the server, and the app checks the server's answers against it
@@ -15,7 +41,7 @@ shows you a different log than the people you talk to, you see a warning.
 - **Pick a username** after creating or restoring an account: 3 to 32 letters, digits,
   `_` or `.`, unique ignoring case. Change it in Settings → My account; your old name
   stays reserved for you for 30 days.
-- **Start a DM by username**: Home → Friends → type `@name` → Message. The answer comes
+- **Find people by username**: Home → Friends → type `@name`. The answer comes
   with a proof from the log, so the server can't hand you a fake key for them. An
   account ID still works in "Find or start a conversation".
 - **Contact card**: click a friend to see your **safety number**. Compare it with
@@ -70,7 +96,8 @@ SOTTO_DATA_DIR=/tmp/sotto-bob   cargo run --release
 ```
 
 Create an account in each window, give each a username, then in one window go Home →
-Friends, type the other's username and press Message. Open
+Friends, type the other's username and send a friend request; accept it in the other
+window, then open the DM. Open
 <http://127.0.0.1:8787/debug> to see what the server holds; quit the recipient's
 window first to watch a message wait there.
 
